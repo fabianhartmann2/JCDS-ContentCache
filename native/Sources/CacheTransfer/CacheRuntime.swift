@@ -5,6 +5,7 @@ import NIOCore
 import NIOHTTP1
 import PlatformIPC
 import Synchronization
+import os
 
 public final class CacheStatusMonitor: Sendable {
     private let status = Mutex<CacheOperationalStatus?>(nil)
@@ -440,7 +441,7 @@ public enum CacheRuntime {
             let gateway = PackageGateway(store: store, catalog: catalog, allowedPackages: allowedPackages,
                                          policy: policy, usesTLS: tls != nil,
                                          healthPath: healthPath, readyPath: readyPath, metricsPath: metricsPath, metrics: metrics)
-            let listening = Mutex(false)
+            let listening = OSAllocatedUnfairLock(initialState: false)
             let webhook = MetricsWebhook()
             let (deliveries, deliveryQueue) = AsyncStream.makeStream(of: MetricsWebhook.Delivery.self, bufferingPolicy: .bufferingNewest(1))
             let deliveryTask = Task {

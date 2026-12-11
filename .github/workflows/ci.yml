@@ -15,7 +15,9 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Show Xcode version
         run: xcodebuild -version
       - name: Test Swift package
