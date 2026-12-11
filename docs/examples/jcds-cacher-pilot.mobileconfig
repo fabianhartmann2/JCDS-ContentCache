@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadIdentifier</key>
+	<string>org.example.jcds-cacher.pilot</string>
+	<key>PayloadUUID</key>
+	<string>15BD98F6-14D2-4B81-9092-27865049015E</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadDisplayName</key>
+	<string>JCDS Cacher pilot</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadOrganization</key>
+	<string>Example Organization</string>
+	<key>PayloadDescription</key>
+	<string>Example settings and background service approval. Scope to a test cache Mac.</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.ManagedClient.preferences</string>
+			<key>PayloadIdentifier</key>
+			<string>org.example.jcds-cacher.pilot.settings</string>
+			<key>PayloadUUID</key>
+			<string>7A86CD8C-9B61-4FB0-9083-AD4F447A35F2</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>JCDS Cacher settings</string>
+			<key>PayloadContent</key>
+			<dict>
+				<key>ch.appfruit.JCDSAssetCache</key>
+				<dict>
+					<key>Forced</key>
+					<array>
+						<dict>
+							<key>mcx_preference_settings</key>
+							<dict>
+								<key>gatewayHostname</key>
+								<string>cache.example.org</string>
+								<key>jamfBaseURL</key>
+								<string>https://tenant.example.org</string>
+								<key>jamfClientID</key>
+								<string>example-client-id</string>
+								<key>listenPort</key>
+								<integer>8443</integer>
+								<key>allowedPackageNames</key>
+								<array>
+									<string>Example.pkg</string>
+								</array>
+								<key>metricsDebugMode</key>
+								<false/>
+							</dict>
+						</dict>
+					</array>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.servicemanagement</string>
+			<key>PayloadIdentifier</key>
+			<string>org.example.jcds-cacher.pilot.services</string>
+			<key>PayloadUUID</key>
+			<string>8DE82EF3-A66F-4C67-B287-42E01BE51683</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>JCDS Cacher background services</string>
+			<key>Rules</key>
+			<array>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.gateway</string>
+				</dict>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.helper</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

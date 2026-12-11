@@ -2,9 +2,11 @@
 
 ## App and Unified Log
 
-**Übersicht** displays package requests, cache hits, shared requests, JCDS downloads, currently active downloads and delivered bytes by source. It groups IPv4 source networks by `/24` and IPv6 by `/64`. **Messwerte** shows cached packages, network throughput, fills and storage. **Events** provides filters for individual requests, downloads and service incidents. The gateway and helper persist the app’s event and metrics history across restarts, with a default retention of 30 days.
+**Overview (Übersicht)** displays package requests, cache hits, shared requests, JCDS downloads, active downloads, and delivered bytes by source. It groups IPv4 source networks by `/24` and IPv6 by `/64`. **Measurements (Messwerte)** shows cached packages, network throughput, fills, and storage. **Events** provides filters for individual requests, downloads, and service incidents. The gateway and helper persist the app’s event and metrics history across restarts. The default retention is 30 days.
 
-Package events log under `ch.appfruit.jcds-cache.events`. Start, activation and webhook failures use `ch.appfruit.jcds-cache.platform`. Enable `metricsDebugMode` only where you need to see full client IPs in new diagnostic events. The normal app view uses the source subnet. The public metrics response is aggregated unless the explicit `full` inventory mode is configured.
+Package events log under `ch.appfruit.jcds-cache.events`. Start, activation and webhook failures use `ch.appfruit.jcds-cache.platform`. Enable `metricsDebugMode` only where you need to see full client IPs in new diagnostic events. The normal app view uses the source subnet. The HTTPS metrics response is aggregated unless the explicit `full` inventory mode is configured.
+
+[Event history screenshot](assets/events.png)
 
 ```bash
 log show --last 15m --predicate 'subsystem == "ch.appfruit.jcds-cache.events"'
@@ -16,14 +18,14 @@ log show --last 15m --predicate 'subsystem == "ch.appfruit.jcds-cache.platform"'
 | Path | Response |
 | --- | --- |
 | `/health` | Gateway liveness. |
-| `/ready` | Readiness, with HTTP 503 if the cache cannot serve. |
+| `/ready` | HTTP 200 when the helper responds and free space meets the reserve. It does not test upstream access. A 503 can coexist with a working cache hit. |
 | `/metrics`, `/health/metrics` | Same cached JSON snapshot, with `X-JCDS-Metrics-Event-ID`. Returns HTTP 503 while a report is unavailable. |
 
 The version-1 snapshot includes `schema_version`, `event_id`, `sequence` and `observed_at`, followed by `instance`, `health`, `tls`, `storage`, `cache`, `traffic`, `cleanup` and `reporter`. Traffic counters cover the last completed reporting interval. The app’s historical views use the selected time range. The default reporting interval is 60 seconds. In `full` mode the cache inventory includes package names, sizes and last access. The gateway exposes these endpoints over the same listener as package traffic. Configure network access and inventory detail accordingly.
 
 ## Webhook
 
-Configure the recipient under **Einstellungen → Webhook** or use the [Jamf Pro keys](jamf-mdm-configuration.md#webhook). Enable delivery, enter the HTTPS URL and allow its hostname. Allow private addresses explicitly if the receiver uses them. The gateway sends the same JSON bytes as the metrics endpoint. A successful receiver responds with HTTP 2xx. The next snapshot records the previous delivery result and consecutive failures in `reporter`.
+Configure the recipient under **Settings (Einstellungen) → Webhook** or use the [Jamf Pro keys](jamf-mdm-configuration.md#webhook). Enable delivery, enter the HTTPS URL, and allow its hostname. Allow private addresses explicitly if the receiver uses them. The gateway sends the same JSON bytes as the metrics endpoint. A successful receiver responds with HTTP 2xx. The next snapshot records the previous delivery result and consecutive failures in `reporter`.
 
 ### Authentication and retries
 

@@ -1,0 +1,44 @@
+# Security and network requirements
+
+JCDS Cacher serves packages and operational endpoints over HTTPS. Treat it as an internal service. Any client that can reach the listener can request eligible packages and read the metrics response without presenting client credentials. Use a firewall or network segment to limit access to your managed clients and approved monitoring systems.
+
+## Network and firewall
+
+| Source | Destination | Protocol and port | Purpose |
+| --- | --- | --- | --- |
+| Managed clients and approved monitoring hosts | Cache Mac | HTTPS TCP 8443 by default | Package requests, health, readiness, and metrics. The default bind is a wildcard. |
+| Cache Mac | Configured Jamf Pro tenant | HTTPS TCP 443 | OAuth, catalog, and per-package download URL lookup. |
+| Cache Mac | Allowed JCDS object hosts | HTTPS TCP 443 | Package transfer. The app checks exact hostnames and public DNS destinations and rejects redirects. |
+| Cache Mac | Approved webhook receiver | HTTPS on the configured port, normally 443 | Optional metrics push. The host must be allowlisted. Private addresses require an explicit setting. |
+
+Clients need DNS resolution for the cache hostname. The cache Mac needs DNS resolution for the upstream names. The helper’s fill socket and administrative XPC are local to the Mac. The HTTPS listener negotiates TLS 1.2 or later. [Network preferences](jamf-mdm-configuration.md#network-and-cache)
+
+## Jamf Pro and JCDS
+
+The Jamf API client needs **Read Jamf Cloud Distribution Service Files** for the JCDS v1 list and download-URL calls. The application obtains the token using OAuth client credentials. The object request uses the signed JCDS URL without forwarding the Jamf bearer token. Package size and SHA3-512 are checked before publication to the cache.
+
+Jamf deprecated the v1 catalog and download-URL API. This version still uses them, so validate the target tenant with a cold download. The documented replacement catalog omits the size and SHA3 metadata this version uses for verification. Assign only the role needed for the actual API endpoints. [Jamf catalog contract](https://developer.jamf.com/jamf-pro/reference/get_v1-jcds-files) · [Jamf download URL contract](https://developer.jamf.com/jamf-pro/reference/get_v1-jcds-files-filename)
+
+## Credentials and certificates
+
+- Store locally entered Jamf secrets in the System Keychain through the app. The helper uses an enforced secret if MDM provides one. A profile with a secret therefore needs the same access controls as the credential itself.
+- Keep the gateway’s generated private key on its cache Mac. The Cacher’s certificate setting carries the public server certificate and any intermediates. Deliver a private root CA through a separate trust payload to the cache Mac and clients. The bootstrap identity is self-signed and is intended for setup. [Certificate workflow](administration.md#issue-or-renew-a-certificate)
+- Treat signed webhook URLs and HMAC keys as secrets. Keep an HMAC key in a protected root-owned file if the receiver requires signature verification. [Webhook authentication](webhook-monitoring.md#authentication-and-retries)
+
+## Local trust boundaries
+
+The admin app is sandboxed. The signed XPC broker presents administrator authorization for privileged changes. The gateway and helper run as system background services from a signed bundle. The helper owns package fills, cache mutation and Jamf credentials. The gateway can read published cache files and request fills over a private Unix socket. Cache directories and files are restricted to the service owner on disk. This protection is separate from the HTTPS access policy.
+
+```mermaid
+flowchart LR
+    Client[Approved client network] -->|HTTPS| Gateway
+    subgraph Mac[Cache Mac]
+        Admin[Sandboxed app] -->|Signed XPC and authorization| Helper
+        Admin -->|Signed XPC| Gateway
+        Gateway -->|Private Unix socket| Helper
+        Helper -->|Read local Jamf secret| Keychain[(System Keychain)]
+    end
+    Helper -->|HTTPS| Upstream[Jamf Pro and JCDS]
+```
+
+With full inventory enabled, metrics consumers can read cached package names, sizes, and last access times. Debug events can record client IPs in local event history and Unified Log. Keep those options limited to a defined operational need. The cache does not implement file uploads, an SMB share, or tenant isolation on its client listener. [Monitoring and data exposure](webhook-monitoring.md)

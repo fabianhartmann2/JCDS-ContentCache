@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>gatewayHostname</key>
+	<string>cache.example.org</string>
+	<key>jamfBaseURL</key>
+	<string>https://tenant.example.org</string>
+	<key>jamfClientID</key>
+	<string>example-client-id</string>
+	<key>listenPort</key>
+	<integer>8443</integer>
+	<key>allowedPackageNames</key>
+	<array>
+		<string>Example.pkg</string>
+	</array>
+	<key>metricsDebugMode</key>
+	<false/>
+</dict>
+</plist>

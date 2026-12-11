@@ -1,31 +1,37 @@
-# Deploy JCDS Cacher
+# Deploy and update JCDS Cacher with Jamf Pro
 
-## Install through Jamf Pro
+Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and Cacher settings profile target the cache Mac. When you use a private CA, distribute root trust to both Macs. [Network requirements](security.md#network-and-firewall)
 
-1. Select an Apple Silicon Mac running macOS 26 or newer and give it a DNS name that the clients can resolve. The gateway listens on TCP port 8443 by default.
-2. In Jamf Pro, scope a computer-level profile to that cache Mac. Approve the gateway and helper through the Service Management payload. Use the managed preference domain `ch.appfruit.JCDSAssetCache`. Configure the Jamf Pro URL, client ID and secret and set `gatewayHostname` to the DNS name. Alternatively, enter the Jamf details in the app and save the secret to the System Keychain. [Configuration profiles and keys](jamf-mdm-configuration.md)
-3. Distribute the signed and notarised JCDS Asset Cache PKG through Jamf. The installer places the app at `/Applications/JCDS Asset Cache.app` and the CSR CLI at `/usr/local/bin/JCDSAssetCache`. The installer receipt ID is `ch.appfruit.JCDSAssetCache`. The app bundle ID is `ch.appfruit.JCDSCacher`.
-4. For the production TLS identity, export a CSR from the destination Mac and have it signed. Deploy that Mac’s leaf and intermediate certificates in issuer order through `tlsCertificateBundlePEMBase64`. Deploy the root CA separately as a trust payload wherever it is needed. Check the TLS status in the app before directing clients to the cache. [Certificate rollout and CLI](jamf-mdm-configuration.md#tls-zertifikat)
-5. Use **Dienste** to check the gateway and helper. If macOS requires interactive approval, allow **JCDS Asset Cache Services** in Login Items & Extensions or apply the Service Management rules from the profile.
+## Deploy the cache server
 
-## Verify from a client
+1. Confirm the Mac, DNS, storage, and installer prerequisites. Create a dedicated API client in Jamf Pro. [Prerequisites](getting-started.md#before-you-begin) · [Create the Jamf API client](getting-started.md#1-create-the-jamf-pro-api-client)
+2. Scope a computer-level settings profile and the Service Management rules to the cache Mac. Set the tenant URL, API client ID, and cache hostname. Confirm that the profile installed before triggering the PKG policy. [Choose and upload a profile](jamf-mdm-configuration.md#deploy-a-configuration-profile)
+3. Upload the signed, notarized **JCDS Asset Cache** PKG. If your principal distribution point is in the cloud, use **Settings → Computer management → Packages**. Create a policy under **Computers → Policies**, add the PKG to its **Packages** payload with the **Install** action, and scope it to the cache Mac. Choose a trigger you control for the pilot and check the policy result after it runs. [Jamf package upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Package_to_Jamf_Pro) · [Jamf package policy](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Deploying_a_Package_Using_a_Policy)
+4. On the cache Mac, open **JCDS Cacher → Services (Dienste)** and check both services and background approvals. Under **Settings → Jamf**, enter the secret locally if the profile does not supply it. Run **Test authentication (Authentifizierung testen)**. Check the lock indicators for values you intended to enforce. [Credential setup](getting-started.md#2-install-and-configure-the-cache-mac) · [Profile verification](jamf-mdm-configuration.md#deploy-a-configuration-profile)
+5. Export the CSR on this Mac, deploy the CA trust where needed, and add the issued certificate chain to the cache Mac’s settings. Verify trusted HTTPS and a cold and warm GET from the separate client. [Certificate workflow](administration.md#issue-or-renew-a-certificate) · [Download checks](getting-started.md#3-verify-a-cold-request-and-a-local-hit)
 
-Use the configured DNS name and an existing test package. The following commands assume the client already trusts the issuing CA. Replace both example values with your deployment values.
+The PKG installs `/Applications/JCDS Asset Cache.app` and `/usr/local/bin/JCDSAssetCache`. The installer receipt ID is `ch.appfruit.JCDSAssetCache` and the app bundle ID is `ch.appfruit.JCDSCacher`.
+
+## Route client package requests
+
+A client can use the HTTPS origin and the `/Packages/<filename>.pkg` endpoint. The cache serves GET and HEAD, including supported byte ranges, without per-client HTTP authentication. Use DNS and network access controls as described in [Security](security.md).
+
+Existing policies continue to use their configured distribution source after you install the cache. Keep JCDS as the upstream and leave production client policies in place during the pilot. For a client workflow that can request an explicit HTTPS URL, test the same package path you verified with `curl`. Validate that workflow’s package integrity checks and what it does when the cache is unreachable. Fallback depends on the client workflow. This project has verified direct HTTPS delivery and the cache server’s Jamf installer policy. Client policy redirection remains tenant-specific and has no verified standard recipe in this repository.
+
+## Decide when to expand the pilot
+
+- Confirm that trusted client requests still work after a cache Mac restart and that Jamf still reports the intended profile installed.
+- Confirm that an actual pilot client workflow reaches the cache. Check **Events** for the corresponding package request and source.
+- Confirm that someone receives operational alerts and owns certificate renewal. Keep the approved previous PKG available and verify the client fallback before widening scope. [Monitoring checks](webhook-monitoring.md#operation-checks) · [Rollback](#upgrade-and-roll-back)
+
+## Upgrade and roll back
+
+1. Keep the current and previous notarized PKGs available and review the target version’s notes. Keep the test scope narrow and schedule the upgrade if active downloads would be affected.
+2. Deploy the current PKG. It refreshes bundled service registration. In 0.5.33, the installer reopens the admin app in the same login session if it was open when the update began. Configuration, published cache files, and System Keychain items remain on the Mac.
+3. Verify the receipt, the app version, both service states, trusted HTTPS, and a package request. Confirm that the managed profile and cache settings are still effective.
 
 ```bash
-curl --fail --show-error 'https://cache.example.org:8443/ready'
-curl --fail --show-error --dump-header - --output /dev/null \
-  'https://cache.example.org:8443/Packages/Example.pkg'
+pkgutil --pkg-info ch.appfruit.JCDSAssetCache
 ```
 
-Run the package request twice against a test package that is initially absent. Inspect `X-Package-Source` to verify the first fill and the subsequent cache hit. Both `/Packages/` and `/packages/` work. The service supports `HEAD` and byte ranges.
-
-The cache stores verified packages under `/Library/Application Support/ch.appfruit.JCDSCacher/Cache` by default. It reserves 30 GB of free space by default. Cache data is rebuildable from JCDS. Changing the cache location copies published packages and the index to the new location before activation. The previous directory remains available for recovery. The app can show cache folder permission errors and offer an administrator-authorised repair.
-
-## Update, roll back and expand the rollout
-
-The installer replaces the registered background services when updating the app. If the app was open, 0.5.33 reopens it in the same login session after registration. Settings, cached packages and System Keychain items persist through an upgrade.
-
-Keep the previous notarised package available. On the pilot Mac, deploy the previous package if you need to roll back. Verify trusted HTTPS, package delivery, preserved settings and cache, and the installed version before deploying the current version again. For a rollback to a much older release with a different service layout, see the [developer guide](../native/README.md#signed-installer).
-
-Start with a limited Jamf scope. Before expanding it, verify successful package requests after restart, monitoring delivery and usable storage. Record who responds to alerts and renews the server certificate. As of the 0.5.33 acceptance record, staged production rollout is still pending. [Release acceptance](../native/README.md#release-acceptance-for-0533) · [Monitoring](webhook-monitoring.md)
+If you need to roll back, deploy the approved previous PKG to the test Mac and repeat those checks. The 0.5.33 to 0.5.32 rollback and return upgrade were confirmed during pilot acceptance. Versions with an older background-service layout require the separate [legacy service procedure](../native/README.md#signed-installer). [Acceptance record](../native/README.md#release-acceptance-for-0533)

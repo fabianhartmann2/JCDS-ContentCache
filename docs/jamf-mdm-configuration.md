@@ -1,96 +1,77 @@
-# JCDS Cacher über Jamf Pro konfigurieren
+# Configuration and MDM reference
 
-Diese Referenz gilt für die native macOS-App JCDS Cacher und ihre beiden Hintergrunddienste.
+The cache services read typed settings from `ch.appfruit.JCDSAssetCache`. This is also the installer receipt ID. The app bundle ID is `ch.appfruit.JCDSCacher`.
 
-## Konfigurationsprofil erstellen
+## Deploy a configuration profile
 
-1. In Jamf Pro unter **Computers → Configuration Profiles** ein Profil auf **Computer-Ebene** erstellen.
-2. Unter **Application & Custom Settings → Upload → Add** als **Preference Domain** `ch.appfruit.JCDSAssetCache` eintragen. Die App selbst hat die Bundle-ID `ch.appfruit.JCDSCacher`.
-3. Eine PLIST mit den gewünschten Schlüsseln als oberstem Dictionary hochladen. Jamf Pro verpackt die Werte als erzwungene Einstellungen. In einer vollständigen `.mobileconfig` stehen sie unter `com.apple.ManagedClient.preferences` → `PayloadContent` → `ch.appfruit.JCDSAssetCache` → `Forced` → `mcx_preference_settings`. [Jamf-Anleitung zum PLIST-Upload](https://learn.jamf.com/r/en-US/technical-articles/Deploying_Custom_Computer_Configuration_Profiles_Using_the_Application_and_Custom_Settings_Payload)
-4. Unter **Scope** die Zielgeräte auswählen. Das mitgelieferte [Testprofil](../native/fixtures/JCDS-Cacher-Test.mobileconfig) enthält Beispielwerte und die Freigabe der Hintergrunddienste. Den Scope für die erste Prüfung auf den gewählten Test-Mac begrenzen.
+Choose one of the two examples for your initial settings payload.
 
-Schlüsselnamen exakt übernehmen und die PLIST-Typen aus den Tabellen verwenden. Boolesche Werte werden als `<true/>` oder `<false/>` geschrieben. Listen verwenden ein `<array>` mit einem `<string>` pro Eintrag. Zeiten und Byte-Angaben sind Ganzzahlen.
+| File | Where to upload it | What it contains |
+| --- | --- | --- |
+| [Pilot profile](examples/jcds-cacher-pilot.mobileconfig) | **Computers → Configuration Profiles → Upload** | Computer-level forced preferences and both Service Management rules. |
+| [Settings plist](examples/cache-settings.plist) | **Computers → Configuration Profiles → New → Application & Custom Settings → Upload** | A dictionary of typed preferences. Enter `ch.appfruit.JCDSAssetCache` as the preference domain and choose the computer level. Configure the Service Management rules separately if you want MDM to approve the services. |
 
-Die Spalte **Standard** beschreibt den Wert ohne Profil und ohne lokale Vorgabe. **Ungesetzt** bedeutet, dass der Schlüssel weggelassen werden kann, sofern keine Einstellung für den betreffenden Betriebsmodus nötig ist. Ein erzwungener Wert hat Vorrang und wird in der App mit **Von MDM erzwungen** angezeigt. Nach einer Profilentfernung greift wieder der lokale Wert oder der Standard. Für ein zuletzt verwendetes MDM-Zertifikat gilt die unten beschriebene Ausnahme.
+In your copy, replace the example hostname, tenant URL, and client ID. Replace `Example.pkg` with the exact JCDS filename for your test. Both examples set `allowedPackageNames`, so only the named package is eligible. Remove that key and its array if your pilot should serve all eligible JCDS packages.
 
-### Beispiel für eine Jamf-Upload-PLIST
+Scope the profile to the cache Mac. Jamf may omit unknown keys or payloads when it imports an unsigned profile. Check the profile’s status in Jamf and confirm that the intended values show **Enforced by MDM (Von MDM erzwungen)** in the app. For a second independent upload of the example, use unique profile and payload identifiers and UUIDs. Jamf rejects a full upload with an existing profile UUID. [Jamf full profile upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Configuration_Profile_macOS) · [Jamf custom settings upload](https://learn.jamf.com/r/en-US/technical-articles/Deploying_Custom_Computer_Configuration_Profiles_Using_the_Application_and_Custom_Settings_Payload)
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>gatewayHostname</key>
-    <string>cache.example.org</string>
-    <key>tlsSANs</key>
-    <array>
-        <string>cache-alias.example.org</string>
-    </array>
-    <key>gatewayPaused</key>
-    <false/>
-    <key>tsoWorkaroundEnabled</key>
-    <false/>
-    <key>listenAddress</key>
-    <string>192.0.2.10</string>
-    <key>maxConcurrentFills</key>
-    <integer>10</integer>
-    <key>allowedPackageNames</key>
-    <array>
-        <string>Example.pkg</string>
-    </array>
-    <key>metricsDebugMode</key>
-    <false/>
-</dict>
-</plist>
+Provision the Jamf secret and certificate separately after customizing the example. Save the secret in the System Keychain through the app or manage it in an access-controlled profile. Scope a certificate chain issued from a CSR to the Mac that generated it. [Certificate workflow](administration.md#issue-or-renew-a-certificate)
+
+```bash
+plutil -lint docs/examples/cache-settings.plist docs/examples/jcds-cacher-pilot.mobileconfig
 ```
 
-Für den Einsatz den Beispiel-DNS-Namen, die Beispiel-IP und den Paketnamen ersetzen. Vor dem Upload kann `plutil -lint JCDS-Cacher.plist` die Syntax prüfen. Für einen frischen Cache werden zusätzlich die Jamf-Pro-URL und die passenden OAuth-Zugangsdaten benötigt.
+## Precedence and activation
 
-## Netzwerk und Cache
+For each setting, an enforced MDM value takes precedence over the local value, which takes precedence over the built-in default. Removing a managed key reveals the saved local value or default. The app stages changes and keeps the last valid configuration if the new one fails validation. Changes that require a service reload can briefly interrupt requests. Save local changes with **Apply (Übernehmen)**.
 
-| Schlüssel | PLIST-Typ | Standard | Bedeutung und gültige Werte |
-| --- | --- | --- | --- |
-| `listenAddress` | String | `::` | Der HTTPS-Gateway lauscht standardmässig auf allen lokalen IPv4- und IPv6-Adressen. Auch `0.0.0.0` wird vom macOS-HTTPS-Listener als Wildcard behandelt. Eine konkrete lokale IP begrenzt den Zugriff auf diese Zieladresse. |
-| `listenPort` | Integer | `8443` | HTTPS-Port von `1` bis `65535`. |
-| `tsoWorkaroundEnabled` | Boolean | `false` | Bei `true` deaktiviert der Helper TCP Segmentation Offload systemweit (`net.inet.tcp.tso = 0`). Bei `false` stellt er den ursprünglichen Wert wieder her, sofern er TSO im laufenden Boot selbst deaktiviert hat. Eine bereits manuell deaktivierte Einstellung bleibt erhalten. In **Einstellungen → Netzwerk** ist der aktuelle Systemwert sichtbar. |
-| `gatewayHostname` | String | Ungesetzt | DNS-Name, über den Clients den Cache erreichen, etwa `cache.example.org`. Nur den DNS-Namen eintragen. Der DNS-Eintrag muss zur erreichbaren Adresse des Cache-Macs passen. Der Name wird im CSR aufgenommen und im SAN der aktiven TLS-Identität geprüft. |
-| `gatewayPaused` | Boolean | `false` | Nur ein erzwungenes `true` pausiert den HTTPS-Dienst. Der Gateway nimmt keine neuen Anfragen an und gibt bestehenden Anfragen bis zu 30 Sekunden zum Abschluss. Bei `false` oder nach Entfernen des Schlüssels läuft der Dienst mit der letzten gültigen Konfiguration weiter und übernimmt eine neuere nach erfolgreicher Prüfung. |
-| `cacheRoot` | String | `/Library/Application Support/ch.appfruit.JCDSCacher/Cache` | Absoluter Pfad mit mindestens zwei Pfadkomponenten. Beim Wechsel kopiert der Helper veröffentlichte Pakete und deren Index ins Ziel und aktiviert es danach. Das bisherige Verzeichnis bleibt für die Rückkehr verfügbar. |
-| `minimumFreeBytes` | Integer | `30000000000` (30 GB) | Freier Speicher, den der Cache für das Volume reserviert. Werte ab `0`, in Bytes. |
-| `maximumCacheBytes` | Integer | Ungesetzt | Cache-Quota in Bytes. Positive Werte setzen eine Obergrenze. Ohne Schlüssel gilt die Speicherreserve. |
-| `maxConcurrentFills` | Integer | `10` | `1` bis `256` gleichzeitige Downloads verschiedener Pakete von JCDS. Weitere Abrufe desselben Pakets können einen laufenden Download teilen. |
-| `fillQueueTimeoutSeconds` | Integer | `30` | `1` bis `300` Sekunden Wartezeit pro Anfrage auf einen freien Download-Platz. |
-| `fillQueueMaxLength` | Integer | `0` | Maximale Anzahl wartender Pakete. Positive Werte begrenzen die Warteschlange. `0` lässt die Länge offen und die Wartezeit pro Anfrage gilt weiterhin. |
-| `allowedPackageNames` | Array von Strings | Ungesetzt, alle gültigen Paketnamen | Optionale MDM-Vorgabe für bestehende Profile. Bei gesetztem Schlüssel `1` bis `1024` exakte Dateinamen aus dem Jamf-Katalog, inklusive `.pkg`. Ohne Profilwert gilt der gesamte konfigurierte Katalog. |
+All table entries support forced MDM values. A dash means the key has no built-in value. Settings are optional unless their row says they are required for a deployment or mode. Where a setting is absent from the app, the table identifies it as MDM-only.
 
-### TSO-Fix bei langsamen Downloads
+| Activation | Meaning |
+| --- | --- |
+| Configuration | The services revalidate the configuration and reload as needed. Allow for a short interruption. |
+| Live | Applies to the running services without a configuration reload when the revision only changes live settings. |
+| Listener | Changes HTTPS state or identity. See the [certificate and pause procedures](administration.md#issue-or-renew-a-certificate). |
+| Credential | Used for subsequent authentication. Verify it in the app and with a cold package request. |
+| System | The helper applies a host-wide change during its regular reconciliation. |
 
-Bei TCP Segmentation Offload (TSO) übergibt macOS grössere TCP-Datenblöcke an den Netzwerkadapter. Der Adapter teilt sie für die Übertragung in einzelne TCP-Segmente auf. Das entlastet die CPU. Wenn die Segmentierung im Zusammenspiel mit macOS und dem Adapter gestört ist, können Segmente verspätet eintreffen oder müssen erneut gesendet werden. Dann kann TCP den Durchsatz stark reduzieren. Bei deaktiviertem TSO segmentiert macOS die Daten in Software. Das kann den Durchsatz in dieser Situation wiederherstellen und erhöht unter Last möglicherweise die CPU-Auslastung. [Softron-Bericht zu TSO](https://softron.zendesk.com/hc/en-us/articles/24168299853212-macOS-Sequoia-15-6-and-Tahoe-Network-Performance-Degradation-Workarounds)
+## Network and cache
 
-Im Ethernet-Test auf einem Test-Mac stieg der direkte Durchsatz des JCDS Cachers für denselben 512-KiB-Download nach dem Abschalten von TSO von rund 34–35 kB/s auf 25–30 MB/s. Im separaten Test mit `NWListener` fielen die gemessenen TCP-Wiederholungen danach auf null.
+<a id="netzwerk-und-cache"></a>
 
-Lokal unter **Einstellungen → Netzwerk → TSO-Fix aktivieren** einschalten und **Übernehmen** wählen. Für Jamf Pro denselben Schalter in der oben beschriebenen Preference Domain als Boolean erzwingen.
+| Key | PLIST type | Default | Values and use | Activation |
+| --- | --- | --- | --- | --- |
+| `listenAddress` | String | `::` | Local IP address. `::` and `0.0.0.0` are wildcard addresses. Set an explicit address to limit the bound interface address. Apply network controls for client access. | Configuration |
+| `listenPort` | Integer | `8443` | TCP port, 1–65535. | Configuration |
+| `gatewayHostname` | String | — | DNS hostname such as `cache.example.org`. Required for a named production endpoint. Used for the CSR and certificate SAN validation. | Listener |
+| `gatewayPaused` | Boolean | `false` | MDM-only. Forced `true` stops new HTTPS connections and allows existing requests up to 30 seconds to finish. | Listener |
+| `tsoWorkaroundEnabled` | Boolean | `false` | Disables TCP Segmentation Offload system-wide when `true`. Use for a confirmed network compatibility problem. | System |
+| `cacheRoot` | String | `/Library/Application Support/ch.appfruit.JCDSCacher/Cache` | Absolute path to a dedicated cache directory with at least two path components. The helper copies published packages and indexes before activating a new directory. | Configuration |
+| `minimumFreeBytes` | Integer | `30000000000` | Free-space reserve in decimal bytes, zero or greater. | Configuration |
+| `maximumCacheBytes` | Integer | — | Positive quota in bytes, such as `200000000000`. The free-space reserve also applies. | Configuration |
+| `maxConcurrentFills` | Integer | `10` | 1–256 concurrent fills for distinct packages. Requests for the same package can share one fill. | Live |
+| `fillQueueTimeoutSeconds` | Integer | `30` | 1–300 seconds to wait for a fill slot. | Configuration |
+| `fillQueueMaxLength` | Integer | `0` | Nonnegative queue length. Zero leaves the length unbounded. The wait timeout still applies. | Configuration |
+| `allowedPackageNames` | Array of strings | — | MDM-only. 1–1024 exact catalog filenames, including `.pkg`, such as `Example.pkg`. Without the key, all valid catalog packages are eligible. | Configuration |
 
-```xml
-<key>tsoWorkaroundEnabled</key>
-<true/>
-```
+<a id="tso-fix-bei-langsamen-downloads"></a>
 
-Der Helper wendet die Einstellung systemweit an und berücksichtigt sie auch nach einem Neustart. Bei erzwungenem `false` ist der Fix ausgeschaltet. Wird der Profilwert entfernt, greift die lokale Einstellung oder der Standard `false`. Unter **TSO in macOS** zeigt die App den tatsächlichen Systemwert.
+TCP Segmentation Offload delegates TCP segmentation work to the network adapter. Disabling it makes macOS perform that work in software, which can help with a confirmed offload problem and may increase CPU usage. The helper restores the original setting only if it changed the setting in the current boot. Check **Settings → Network (Netzwerk)** for the actual system value. [TSO troubleshooting](troubleshooting.md#slow-downloads)
 
+## Jamf Pro and upstream access
 
-## Jamf Pro und Upstream
+<a id="jamf-pro-und-upstream"></a>
 
-| Schlüssel | PLIST-Typ | Standard | Bedeutung und gültige Werte |
-| --- | --- | --- | --- |
-| `jamfBaseURL` | String | Ungesetzt | HTTPS-Basisadresse des Tenants, etwa `https://tenant.example.org`. Verwendet Port `443` und einen leeren Pfad oder `/`. |
-| `jamfClientID` | String | Ungesetzt | OAuth-Client-ID des Jamf-Pro-API-Clients, bis 512 UTF-8-Bytes. |
-| `jamfClientSecret` | String | Ungesetzt | OAuth-Client-Secret, `1` bis `16384` UTF-8-Bytes. Der Helper verwendet das erzwungene Secret vorrangig. Ohne Profilwert verwendet er das zur Client-ID gehörende Secret aus dem Systemschlüsselbund. |
-| `jamfTokenPath` | String | `/api/v1/oauth/token` | OAuth-Tokenpfad. Unterstützt auch `/api/oauth/token`. |
-| `allowedDownloadHosts` | Array von Strings | Die fünf Hosts unten | `1` bis `256` exakte DNS-Hostnamen für JCDS-Download-URLs. Nur Hostnamen eintragen. Download-URLs müssen über HTTPS auf Port `443` zu einer freigegebenen öffentlichen Adresse führen. |
-| `upstreamRetryAttempts` | Integer | `5` | `0` bis `12` zusätzliche Versuche bei einer Zeitüberschreitung während der Jamf-Paketauflösung. `0` bedeutet einen Versuch. |
+| Key | PLIST type | Default | Values and use | Activation |
+| --- | --- | --- | --- | --- |
+| `jamfBaseURL` | String | — | Required. HTTPS tenant origin, such as `https://tenant.example.org`. Uses port 443 and an empty path or `/`. | Configuration |
+| `jamfClientID` | String | — | Required. OAuth client ID, up to 512 UTF-8 bytes. | Configuration |
+| `jamfClientSecret` | String | — | Required for OAuth. 1–16,384 UTF-8 bytes. An enforced secret takes precedence over the matching local System Keychain item. | Credential |
+| `jamfTokenPath` | String | `/api/v1/oauth/token` | Default token path or `/api/oauth/token` where required by the tenant. | Configuration |
+| `allowedDownloadHosts` | Array of strings | Five entries below | 1–256 exact JCDS object hostnames. Object downloads use HTTPS on port 443 and must resolve to allowed public addresses. | Configuration |
+| `upstreamRetryAttempts` | Integer | `5` | 0–12 additional attempts after a package-resolution timeout. Zero means a single attempt. | Configuration |
 
-Vorkonfigurierte Download-Hosts
+The default object hosts are:
 
 - `d3vkdkwvc3vitl.cloudfront.net`
 - `d1590uekmzbnci.cloudfront.net`
@@ -98,95 +79,59 @@ Vorkonfigurierte Download-Hosts
 - `d3zqyxnkgrm1p.cloudfront.net`
 - `d1keoc0lihzxgs.cloudfront.net`
 
-Der API-Client benötigt die Berechtigung **Read Jamf Cloud Distribution Service Files**. Mit **Einstellungen → Jamf → Authentifizierung testen** lässt sich der OAuth-Zugang prüfen. Verwahre PLIST-Dateien und Profile mit echten Secrets zugriffsgeschützt ausserhalb des Repos.
+Use a dedicated API client with **Read Jamf Cloud Distribution Service Files**. If provisioning the secret locally, save it through **Settings → Jamf** instead of placing it in a local preferences file. Protect profiles containing a managed secret. [Credentials and trust boundaries](security.md#credentials-and-certificates)
 
-## TLS-Zertifikat
+## TLS certificate
 
-| Schlüssel | PLIST-Typ | Standard | Bedeutung und gültige Werte |
-| --- | --- | --- | --- |
-| `tlsSANs` | Array von Strings | Ungesetzt | Zusätzliche DNS-Namen, die das Zertifikat als Subject Alternative Names (SAN) enthalten muss. Zusammen mit `gatewayHostname` sind bis zu 100 unterschiedliche DNS-Namen möglich. |
-| `tlsCertificateSHA256` | String | Ungesetzt | SHA-256-Fingerabdruck des Serverzertifikats als 64 Hex-Zeichen. Wählt eine vorhandene Identität mit zugänglichem ECDSA-P-256-Schlüssel im Systemschlüsselbund. |
-| `tlsCertificateBundlePEMBase64` | String | Ungesetzt | Einzeiliges Base64 des vollständigen PEM-Bundles. Erster PEM-Block ist das Serverzertifikat, gefolgt von bis zu sieben Zwischenzertifikaten in Ausstellerreihenfolge. Bei direkter Ausstellung durch die Root-CA enthält das Bundle nur das Serverzertifikat. |
+<a id="tls-zertifikat"></a>
+<a id="ein-zertifikat-aus-dem-csr-verteilen"></a>
 
-### Ein Zertifikat aus dem CSR verteilen
+| Key | PLIST type | Default | Values and use | Activation |
+| --- | --- | --- | --- | --- |
+| `tlsSANs` | Array of strings | — | Extra DNS SANs, such as `cache-alias.example.org`. At most 100 distinct names, including `gatewayHostname`. | Listener |
+| `tlsCertificateSHA256` | String | — | 64 hex digits selecting an existing certificate with an accessible ECDSA P-256 key in the System Keychain. | Listener |
+| `tlsCertificateBundlePEMBase64` | String | — | Single-line Base64 of the PEM chain. Put the leaf first, followed by at most seven intermediates in issuer order. Install root trust separately on the cache Mac and clients where needed. For a locally generated CSR key, leave the fingerprint unset. | Listener |
 
-1. Auf dem Cache-Mac `gatewayHostname` setzen und unter **Einstellungen → TLS → Zertifikatsstatus** den CSR exportieren. Die CA stellt das Zertifikat für diesen CSR mit den benötigten DNS-SANs aus. Der erzeugte private Schlüssel bleibt im Systemschlüsselbund dieses Macs.
-2. Das Serverzertifikat im PEM-Format zuerst in die Datei schreiben, dann die Zwischenzertifikate in Richtung Root-CA anhängen. **Die Root-CA erhält ein eigenes Certificates-Payload** für den Cache-Mac und die zugreifenden Clients, sofern sie dort noch nicht als vertrauenswürdig installiert ist. [Apple-Dokumentation zu Zertifikatsprofilen](https://support.apple.com/guide/deployment/dep91d2eb26/web)
-3. Das PEM-Bundle als Base64-String in `tlsCertificateBundlePEMBase64` verteilen. Für die automatische Zuordnung zum CSR-Schlüssel nur den Bundle-Schlüssel für die Identität setzen. Die App leitet den Fingerabdruck aus dem ersten Zertifikat ab.
-4. Den Scope auf den Mac begrenzen, dessen CSR signiert wurde. In **Einstellungen → TLS** auf **Von MDM bereitgestellt** und **HTTPS aktiv** prüfen. Die MDM-Abnahme wurde mit einem direkt von der Root-CA ausgestellten Serverzertifikat bestätigt.
+The gateway can generate a self-signed bootstrap certificate. Changing the host or SANs updates the CSR using the existing private key. The gateway keeps the previous working identity until a replacement is validated or the old certificate expires. When MDM removes the identity and no local identity is available, the last valid managed certificate can remain active until expiry. A configured DNS name of up to 64 ASCII characters is also used as the CSR common name. Longer names remain in the SAN with `JCDS Cache` as the common name.
 
-Die folgenden Befehle erzeugen die Upload-PLIST. Den auskommentierten Befehl für jedes vorhandene Zwischenzertifikat in Ausstellerreihenfolge ausführen.
+<a id="csr-per-cli"></a>
+<a id="gateway-per-mdm-pausieren"></a>
 
-```bash
-cp server.pem jcds-chain.pem
-# cat intermediate.pem >> jcds-chain.pem
-plutil -create xml1 JCDS-Cacher-TLS.plist
-plutil -insert tlsCertificateBundlePEMBase64 -string \
-  "$(base64 < jcds-chain.pem | tr -d '\r\n')" JCDS-Cacher-TLS.plist
-plutil -lint JCDS-Cacher-TLS.plist
-```
+[Issue or renew a certificate](administration.md#issue-or-renew-a-certificate) · [CSR commands](reference.md#certificate-signing-request-cli) · [Pause or resume the gateway](administration.md#pause-or-resume-the-gateway)
 
-Ohne bereitgestellte Identität erzeugt der Gateway ein selbstsigniertes Startzertifikat. Ab 0.5.20 verwenden neu erzeugte CSRs und Startzertifikate `gatewayHostname` als Common Name, wenn der Name höchstens 64 ASCII-Zeichen umfasst. Längere Namen stehen vollständig im SAN, mit `JCDS Cache` als Common Name. Für TLS zählt der DNS-Name im SAN. Wird ein verwaltetes Zertifikat entfernt und steht keine lokale Identität bereit, kann der Gateway das zuletzt aktive MDM-Zertifikat bis zu seinem Ablauf weiterverwenden.
+## Metrics and logs
 
-Ändern sich Hostname oder SANs, erzeugt der Gateway einen CSR mit den gewünschten DNS-Namen und demselben privaten Schlüssel. Lokale IP-Adressen bleiben Teil des selbstsignierten Startzertifikats. Fehlen Namen im bereitgestellten Zertifikat, zeigt die App **Wartet auf passendes Zertifikat** und nennt die fehlenden SANs. Das zuletzt bestätigte Zertifikat bleibt bis zum Wechsel oder bis zu seinem Ablauf in Betrieb. Bei einem Prüfungsfehler das PEM-Format, die Reihenfolge und das Vertrauen in die Root-CA prüfen. Der Gateway prüft bereitgestellte Identitäten erneut, etwa wenn die Root-CA später eintrifft.
+<a id="metriken-und-protokollierung"></a>
 
-### CSR per CLI
-
-Der Installer legt die signierte CLI unter `/usr/local/bin/JCDSAssetCache` ab. Beide Befehle verwenden den laufenden Gateway und funktionieren auch während der MDM-Pause.
-
-```bash
-/usr/local/bin/JCDSAssetCache csr export --output /tmp/jcds-cache.csr
-sudo /usr/local/bin/JCDSAssetCache csr regenerate --output /tmp/jcds-cache-new.csr
-```
-
-Ohne `--output` schreibt die CLI den PEM-CSR auf die Standardausgabe. Für die Neugenerierung sind Administratorrechte nötig. Ein vorhandenes Ausgabefile bleibt erhalten. Der private Schlüssel bleibt im Systemschlüsselbund.
-
-### Gateway per MDM pausieren
-
-`gatewayPaused = true` schliesst den Listener einschliesslich `/health`, `/ready` und `/metrics`. Der Gateway lässt laufenden Anfragen bis zu 30 Sekunden zum Abschluss. Die App zeigt den Status unter **Dienste** und **Einstellungen → TLS**. Der lokale Zugriff auf CSR und Messwertverlauf bleibt verfügbar. `false` oder das Entfernen des Schlüssels hebt die Pause auf.
-
-## Metriken und Protokollierung
-
-| Schlüssel | PLIST-Typ | Standard | Bedeutung und gültige Werte |
-| --- | --- | --- | --- |
-| `metricsRetentionDays` | Integer | `30` | `1` bis `365` Tage für persistente Messwerte und Events in der App. |
-| `metricsDebugMode` | Boolean | `false` | Bei `true` enthalten neue Events die vollständige Client-IP. Sie ist bei aktivem Debug-Modus in den Eventdetails und im macOS Unified Log sichtbar. |
-| `metricsPackageInventory` | String | `summary` | `none` und `summary` liefern in der nativen App aggregierte Betriebs- und Inventardaten. `full` ergänzt Paketnamen, Grösse und letzten Zugriff für indexierte Pakete im Cache. Der Modus gilt für die HTTP-Metriken und den Webhook. |
-| `metricsPackageInventoryMaxItems` | Integer | `5000` | `1` bis `5000` Einträge im Modus `full`. Wenn die Liste gekürzt wird, liefert der Bericht Gesamtzahl, Anzahl übermittelter Einträge und ein Kennzeichen für die Kürzung. |
-| `metricsSnapshotIntervalSeconds` | Integer | `60` | `10` bis `86400` Sekunden zwischen Berichten. Gilt für den Metrikendpunkt und den Webhook. |
-| `logDetailMode` | String | `minimal` | `minimal` schreibt einen kompakten Bereitschaftsstatus in die lokalen Diagnosedateien. `detailed` ergänzt aggregierte Laufzeitwerte. |
-| `logRetentionDays` | Integer | `14` | `1` bis `3650` Tage für die lokalen Diagnosedateien. Das macOS Unified Log verwendet seine eigene Aufbewahrung. |
-
-Clients mit Zugriff auf den Metrikendpunkt können den Bericht einschliesslich der Paketnamen im Modus `full` lesen. Paket-Events erscheinen im Unified-Log-Subsystem `ch.appfruit.jcds-cache.events`. Start- und Aktivierungsfehler erscheinen unter `ch.appfruit.jcds-cache.platform`.
+| Key | PLIST type | Default | Values and use | Activation |
+| --- | --- | --- | --- | --- |
+| `metricsRetentionDays` | Integer | `30` | 1–365 days for local metrics and event history. | Live |
+| `metricsDebugMode` | Boolean | `false` | Enables full client IPs for new events. These can appear in Events and the macOS Unified Log. | Live |
+| `metricsPackageInventory` | String | `summary` | `none` and `summary` both use the aggregate inventory in this version. `full` adds package filenames, sizes, and last access times to HTTPS metrics and webhooks. | Live |
+| `metricsPackageInventoryMaxItems` | Integer | `5000` | 1–5000 entries in full mode. The snapshot reports total, returned, and truncated values. | Live |
+| `metricsSnapshotIntervalSeconds` | Integer | `60` | 10–86400 seconds between snapshots and webhook reports. | Live |
+| `logDetailMode` | String | `minimal` | `minimal` records compact readiness diagnostics. `detailed` adds aggregated runtime data. | Configuration |
+| `logRetentionDays` | Integer | `14` | 1–3650 days for local diagnostic files. Unified Log retention is managed by macOS. | Configuration |
 
 ## Webhook
 
-| Schlüssel | PLIST-Typ | Standard | Bedeutung und gültige Werte |
-| --- | --- | --- | --- |
-| `metricsWebhookEnabled` | Boolean | `false` | Aktiviert den periodischen HTTPS-Versand bei gültiger Empfängerkonfiguration. |
-| `metricsWebhookURL` | String | Ungesetzt | Vollständige HTTPS-Empfänger-URL, maximal 16 384 UTF-8-Bytes. Ein Query-String für signierte Trigger-URLs ist möglich. Benutzername, Passwort und Fragment im URL-Aufbau weglassen. Der Empfänger muss in der Hostliste stehen. |
-| `metricsWebhookAllowedHosts` | Array von Strings | Ungesetzt, keine freigegebenen Empfänger | Exakte Empfänger-Hostnamen oder IP-Adressen. Nur die Hosts eintragen. |
-| `metricsWebhookAllowPrivateIPs` | Boolean | `false` | Bei `true` dürfen freigegebene Empfänger auch auf private Adressen auflösen. |
-| `metricsWebhookAuthMode` | String | `none` | `none` für Empfänger ohne zusätzliche Request-Signatur, etwa einen signierten Power-Automate-Trigger. `hmac` ergänzt eine HMAC-SHA256-Signatur. |
-| `metricsWebhookHMACSecretFile` | String | Ungesetzt | Absoluter Pfad zur Schlüsseldatei auf dem Cache-Mac. Für `hmac` eine reguläre, root-eigene Datei mit mindestens 32 Byte nach Entfernen des Rand-Whitespace verwenden. Modus `0600` oder `0640` mit der effektiven Gruppe des Gateways. |
-| `metricsWebhookTimeoutSeconds` | Integer | `10` | Zeitlimit von `1` bis `300` Sekunden pro Zustellversuch. |
-| `metricsWebhookMaxAttempts` | Integer | `3` | `1` bis `5` Versuche pro Bericht, inklusive Erstversuch. |
+| Key | PLIST type | Default | Values and use | Activation |
+| --- | --- | --- | --- | --- |
+| `metricsWebhookEnabled` | Boolean | `false` | Enables periodic HTTPS delivery once the receiver is valid. | Live |
+| `metricsWebhookURL` | String | — | Receiver HTTPS URL up to 16,384 UTF-8 bytes. A signed query string is allowed. Omit URL credentials and fragments. The host must be allowlisted. | Live |
+| `metricsWebhookAllowedHosts` | Array of strings | — | Exact receiver hostnames or IP addresses. | Live |
+| `metricsWebhookAllowPrivateIPs` | Boolean | `false` | Allows an allowlisted receiver to resolve to private addresses. Keep disabled for public receivers. | Live |
+| `metricsWebhookAuthMode` | String | `none` | `none` or `hmac` for HMAC-SHA256 signing. | Live |
+| `metricsWebhookHMACSecretFile` | String | — | Required for `hmac`. Absolute path to a regular root-owned file with at least 32 bytes after trimming surrounding whitespace. Use mode `0600`, or `0640` with the gateway’s effective group. | Live |
+| `metricsWebhookTimeoutSeconds` | Integer | `10` | 1–300 seconds per attempt. | Live |
+| `metricsWebhookMaxAttempts` | Integer | `3` | 1–5 attempts per report, including the first. | Live |
 
-Zum Aktivieren `metricsWebhookEnabled`, die Empfänger-URL und ihre Hostfreigabe setzen. Für `hmac` zusätzlich die Schlüsseldatei bereitstellen. Signierte Trigger-URLs wie Zugangsdaten behandeln. Der Webhook versendet dieselben JSON-Daten wie der Metrikendpunkt. Der nächste Bericht weist unter `reporter` den vorherigen Zustellstatus und aufeinanderfolgende Fehler aus. Einzelheiten zur Signatur stehen im [Webhook-Vertrag](webhook-monitoring.md#authentication-and-retries).
+The webhook sends the same bytes as the HTTP metrics report. [Receiver authentication and retry behavior](webhook-monitoring.md#authentication-and-retries)
 
-## Feste Pfade und Hintergrunddienste
+## Fixed endpoints and background services
 
-| Fester Wert | Einstellung |
-| --- | --- |
-| `/health` | Health-Endpunkt (`healthPath`) |
-| `/ready` | Readiness-Endpunkt (`readyPath`) |
-| `/metrics` und `/health/metrics` | Metrikendpunkt und kompatibler Alias (`metricsPath`) |
-| `json` | Metrikformat (`metricsFormat`) |
-| `/Library/Application Support/ch.appfruit.jcds-cache.platform/cache-fill.sock` | Interner Helper-Socket (`helperSocketPath`) |
+<a id="feste-pfade-und-hintergrunddienste"></a>
 
-In einem vollständigen MDM-Profil lassen sich die beiden mitgelieferten Hintergrunddienste über das macOS-Payload `com.apple.servicemanagement` freigeben. Unter `Rules` je einen Eintrag mit `RuleType = Label` und dem passenden `RuleValue` anlegen.
+The fixed HTTPS paths are `/health`, `/ready`, `/metrics`, and `/health/metrics`. Metrics use JSON. The internal fill socket is `/Library/Application Support/ch.appfruit.jcds-cache.platform/cache-fill.sock`. The older fields `helperSocketPath`, `healthPath`, `readyPath`, `metricsPath`, and `metricsFormat` are not configurable.
 
-- `ch.appfruit.jcds-cache.platform.gateway`
-- `ch.appfruit.jcds-cache.platform.helper`
-
-Das [Testprofil](../native/fixtures/JCDS-Cacher-Test.mobileconfig) zeigt beide Rules und die erzwungenen Einstellungen in einer vollständigen `.mobileconfig`.
+Use `com.apple.servicemanagement` with one `Rules` entry per service and `RuleType = Label`. The labels are `ch.appfruit.jcds-cache.platform.gateway` and `ch.appfruit.jcds-cache.platform.helper`. See the [complete profile](examples/jcds-cacher-pilot.mobileconfig). [Apple Service Management payload](https://developer.apple.com/documentation/devicemanagement/servicemanagementmanagedloginitems)
