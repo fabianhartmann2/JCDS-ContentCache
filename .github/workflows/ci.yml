@@ -3,7 +3,17 @@ name: CI
 on:
   push:
     branches: [main, "codex/**"]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+      - '.github/workflows/deploy-docs.yml'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+      - '.github/workflows/deploy-docs.yml'
 
 permissions:
   contents: read

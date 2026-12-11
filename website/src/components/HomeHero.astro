@@ -1,0 +1,79 @@
+---
+import { LinkButton } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import icon from '../assets/app-icon.png';
+import light from '../assets/overview.png';
+import dark from '../assets/overview-dark.png';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const screenshotAlt = 'JCDS Cacher Overview showing downloads in progress, cache hits, delivered bytes, and request history';
+---
+<section class="product-hero" aria-labelledby="_top">
+  <div class="product-intro">
+    <p class="product-mark"><Image src={icon} width={52} height={52} alt="" loading="eager" /> JCDS Cacher</p>
+    <h1 id="_top">Cloud content.<br />Local speed.</h1>
+    <p class="product-description">Cache Jamf cloud packages on an Apple Silicon Mac. Give managed clients a local download path and avoid fetching the same package from JCDS for every device.</p>
+    <div class="product-actions">
+      <LinkButton href={base + '/start/getting-started/'} icon="right-arrow">Get Started</LinkButton>
+      <LinkButton href="https://github.com/fabianhartmann2/JCDS-ContentCache/releases" variant="secondary">View Releases</LinkButton>
+    </div>
+    <p class="requirement">Apple Silicon · macOS 26 or later</p>
+  </div>
+  <figure class="product-figure">
+    <Image class="overview-light" src={light} alt={screenshotAlt} widths={[640, 960, 1440]} sizes="(min-width: 62rem) 55vw, 90vw" loading="eager" />
+    <Image class="overview-dark" src={dark} alt={screenshotAlt} widths={[640, 960, 1440]} sizes="(min-width: 62rem) 55vw, 90vw" />
+    <figcaption>Cache Overview in the native macOS app, shown with demonstration data.</figcaption>
+  </figure>
+</section>
+
+<style>
+  .product-hero {
+    display: grid;
+    align-items: center;
+    gap: clamp(1.75rem, 4.5vw, 4.5rem);
+    padding-block: clamp(1.625rem, 4vw, 4.5rem) clamp(2rem, 5vw, 4.5rem);
+  }
+  .product-mark {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0 0 1.125rem;
+    font-weight: 650;
+  }
+  .product-mark img { width: 3.25rem; height: 3.25rem; }
+  #_top {
+    margin: 0;
+    font-size: clamp(2.5rem, 4.15vw, 3.7rem);
+    font-weight: 735;
+    line-height: 1.03;
+    letter-spacing: -0.055em;
+  }
+  .product-description {
+    max-width: 31rem;
+    margin-block: 1.15rem 1.3rem;
+    font-size: clamp(1.025rem, 1.45vw, 1.2rem);
+    line-height: 1.55;
+    color: var(--sl-color-gray-2);
+  }
+  .product-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+  .requirement { color: var(--sl-color-gray-3); font-size: 0.875rem; }
+  .product-figure { min-width: 0; margin: 0; }
+  .product-figure img {
+    width: 100%;
+    height: auto;
+    border-radius: 0.85rem;
+    border: 1px solid var(--sl-color-hairline);
+    box-shadow: 0 1rem 2.4rem hsl(219 35% 12% / 12%);
+  }
+  .product-figure figcaption {
+    margin-block: 0.7rem 0;
+    color: var(--sl-color-gray-3);
+    font-size: 0.875rem;
+  }
+  .overview-dark,
+  :global([data-theme='dark']) .overview-light { display: none; }
+  :global([data-theme='dark']) .overview-dark { display: block; }
+  @media (min-width: 62rem) {
+    .product-hero { grid-template-columns: minmax(19.75rem, 1fr) minmax(0, 1.55fr); }
+  }
+</style>

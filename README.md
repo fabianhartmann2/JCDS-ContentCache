@@ -3,7 +3,7 @@
   <h1>JCDS Cacher</h1>
   <p><strong>Cache Jamf cloud packages on your network.</strong></p>
   <p>Run an HTTPS package cache on an Apple Silicon Mac. Give managed clients a local download path and avoid fetching the same package from Jamf Cloud Distribution Service for every device.</p>
-  <p><a href="docs/getting-started.md">Verify your first cache hit</a> · <a href="docs/production-deployment.md">Deploy with Jamf Pro</a> · <a href="docs/README.md">Documentation</a></p>
+  <p><a href="https://fabianhartmann2.github.io/JCDS-ContentCache/">Documentation website</a> · <a href="docs/README.md">Read the guides in this repository</a> · <a href="https://github.com/fabianhartmann2/JCDS-ContentCache/releases">View Releases</a></p>
 </div>
 
 [![CI on main](https://github.com/fabianhartmann2/JCDS-ContentCache/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fabianhartmann2/JCDS-ContentCache/actions/workflows/ci.yml)
@@ -22,32 +22,22 @@ When several Macs need the same package, the cache can share an in-progress down
 ## Application showcase
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-  <img src="docs/assets/overview.png" alt="JCDS Cacher Overview showing cache hits, active downloads, bytes served by source, and package request history">
+  <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/overview-dark.png">
+  <img src="website/src/assets/overview.png" alt="JCDS Cacher Overview showing cache hits, active downloads, bytes served by source, and package request history">
 </picture>
 
-Overview shows what the cache is serving and where the bytes came from. The screenshots use the native app views with demonstration data. [Package inventory](docs/assets/packages.png) · [Event history](docs/assets/events.png) · [Service status](docs/assets/services.png)
+Overview shows what the cache is serving and where the bytes came from. The screenshots use the native app views with demonstration data. [Package inventory](website/src/assets/packages.png) · [Event history](website/src/assets/events.png) · [Service status](website/src/assets/services.png)
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Client[Managed Macs] -->|HTTPS package requests| Gateway[Gateway]
-    Gateway -->|Read cached package| Disk[(Local cache)]
-    Gateway -->|Request a missing package| Helper[Helper]
-    Helper -->|OAuth and package lookup| Jamf[Jamf Pro]
-    Helper -->|Fetch from a signed HTTPS URL| JCDS[Jamf Cloud Distribution Service]
-    Helper -->|Verify and publish| Disk
-```
-
-For a cache hit, the gateway serves the local file. For a miss, the helper starts or joins a download. It checks the package against the catalog size and SHA3-512 digest before publishing it for future cache hits. [Request lifecycle](docs/architecture.md)
+For a cache hit, the gateway serves the local file. For a miss, the helper starts or joins a download. It checks the package against the catalog size and SHA3-512 digest before publishing it for future cache hits. [Request lifecycle](website/src/content/docs/understand/architecture.md)
 
 ## Get started
 
 1. Configure a read-only Jamf Pro API client, a DNS name for the cache, and a server certificate trusted by clients.
-2. Verify a cold HTTPS package request and a subsequent local hit from another Mac. [First-cache tutorial](docs/getting-started.md)
-3. Pilot client routing separately. Installing the cache server leaves existing Jamf package policies pointing at their configured distribution source. [Managed deployment](docs/production-deployment.md#route-client-package-requests)
+2. Verify a cold HTTPS package request and a subsequent local hit from another Mac. [First-cache tutorial](website/src/content/docs/start/getting-started.md)
+3. Pilot client routing separately. Installing the cache server leaves existing Jamf package policies pointing at their configured distribution source. [Managed deployment](website/src/content/docs/deploy/jamf.md#route-client-package-requests)
 
-The gateway serves HTTPS without per-client authentication. Limit access to the intended client network. [Network and trust requirements](docs/security.md)
+The gateway serves HTTPS without per-client authentication. Limit access to the intended client network. [Network and trust requirements](website/src/content/docs/understand/security.md)
 
 [Report an issue](https://github.com/fabianhartmann2/JCDS-ContentCache/issues) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)

@@ -1,0 +1,44 @@
+---
+title: JCDS Cacher
+description: Cache Jamf cloud packages on your network with a native macOS app and managed HTTPS delivery.
+template: splash
+editUrl: false
+hero:
+  title: Cloud content. Local speed.
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What the cache does
+
+<div className="home-cards">
+<CardGrid>
+  <Card title="Reuse package downloads">
+    The helper can share an active JCDS download across clients. Later requests can use the verified local copy.
+  </Card>
+  <Card title="Manage with Jamf Pro">
+    Deploy the installer and use computer-level profiles to manage the cache, TLS identity, storage, and reporting.
+  </Card>
+  <Card title="See delivery and cache activity">
+    Inspect package requests, delivered bytes, storage, and events in the app. Export metrics over HTTPS or by webhook.
+  </Card>
+</CardGrid>
+</div>
+
+## How delivery works
+
+1. A managed Mac requests a package from the gateway over HTTPS.
+2. The gateway serves a published local copy if it has one. Otherwise the helper resolves the package with Jamf Pro and starts or joins a JCDS download.
+3. The helper verifies the package size and SHA3-512 digest before publishing it for later requests.
+
+[Follow the request flow](./understand/architecture/)
+
+## Set up your first cache
+
+<div className="home-cards">
+<CardGrid>
+  <LinkCard title="Verify your first cache hit" href="./start/getting-started/" description="Configure the cache Mac, then compare a cold JCDS request with a local hit." />
+  <LinkCard title="Deploy with Jamf Pro" href="./deploy/jamf/" description="Scope the installer and profiles, check pilot traffic, and prepare a rollback." />
+  <LinkCard title="Issue or renew a certificate" href="./deploy/tls/" description="Create a CSR, install the signed chain, and verify trusted HTTPS." />
+</CardGrid>
+</div>

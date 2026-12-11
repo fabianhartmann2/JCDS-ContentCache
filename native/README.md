@@ -29,7 +29,7 @@ The loopback fixtures exercise package delivery, shared cache misses, Jamf OAuth
 
 The services run from a signed bundle inside the installed app. Gateway-to-helper fill requests use a private Unix socket. JCDS object downloads use HTTPS and an exact hostname allowlist. The helper writes an in-progress file, verifies its size and SHA3-512, then publishes the package atomically. Concurrent clients can share the same fill. The storage key includes the package name, length and digest. Cached packages can still be served during a Jamf/JCDS outage.
 
-Local preferences use individually typed keys in the system domain `ch.appfruit.JCDSAssetCache`. A managed value overrides a local value for that key. The services retain the last valid configuration if activation fails. Locally provided OAuth secrets and private TLS keys use the System Keychain. See the [MDM reference](../docs/jamf-mdm-configuration.md) and [monitoring guide](../docs/webhook-monitoring.md).
+Local preferences use individually typed keys in the system domain `ch.appfruit.JCDSAssetCache`. A managed value overrides a local value for that key. The services retain the last valid configuration if activation fails. Locally provided OAuth secrets and private TLS keys use the System Keychain. See the [MDM reference](../website/src/content/docs/reference/configuration.mdx) and [monitoring guide](../website/src/content/docs/operate/monitoring.md).
 
 ## Signed installer
 
@@ -50,7 +50,7 @@ sudo launchctl asuser "$(id -u)" \
   '/Applications/JCDS Asset Cache.app/Contents/Helpers/JCDS Asset Cache Services.app/Contents/MacOS/JCDSServiceRegistration' unregister
 ```
 
-For configuration, HTTPS verification and deployment through Jamf, see the [deployment guide](../docs/production-deployment.md).
+For configuration, HTTPS verification and deployment through Jamf, see the [deployment guide](../website/src/content/docs/deploy/jamf.md).
 
 ## Multi-client load test
 

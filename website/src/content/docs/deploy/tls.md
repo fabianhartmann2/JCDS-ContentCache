@@ -1,0 +1,35 @@
+---
+title: "Issue or renew a certificate"
+description: "Export a CSR and activate a trusted server certificate locally or through Jamf."
+---
+
+<a id="issue-or-renew-a-certificate"></a>
+
+## Create a request and get it signed
+
+1. Set **Hostname des Cachers** to the DNS name clients use. Add any other DNS names under **Erforderliche Zertifikatsnamen (SAN)**, or set both values through MDM. Apply local changes. In **Settings → TLS**, check the DNS names displayed in the CSR section and choose **CSR exportieren …**. For renewal, choose **CSR neu erzeugen** before exporting. Both operations use the gateway’s existing private key. [CSR CLI](../reference/http-cli.md#certificate-signing-request-cli)
+2. Have your CA issue a TLS server certificate from that CSR with the required DNS SANs. For a private CA, install its root trust on the cache Mac before activating the certificate, and on clients before they connect. The gateway validates the managed certificate on the cache Mac even if clients already trust it. [Apple root certificate payload](https://developer.apple.com/documentation/devicemanagement/certificateroot)
+
+## Install the signed chain
+
+Build a PEM chain with the server certificate first and each intermediate after it, beginning with the issuer of the server certificate. The root is a separate trust payload. If the root signed the server certificate directly, use only the server PEM in the chain.
+
+```bash
+awk '1' server.pem intermediate.pem > jcds-chain.pem
+base64 < jcds-chain.pem | tr -d '\r\n' > jcds-chain.base64
+```
+
+Follow one of these installation paths with the resulting Base64 value.
+
+- **In the app:** Paste the value into **Settings → TLS → Öffentliche Zertifikatskette** and click **Apply (Übernehmen)**.
+- **Through Jamf:** Add `tlsCertificateBundlePEMBase64` as a String in the cache Mac’s existing preference payload under `ch.appfruit.JCDSAssetCache`. Keep the other preferences in that payload, then deploy the updated profile to the Mac that generated the CSR. [Profile upload paths](../reference/configuration.mdx#deploy-a-configuration-profile)
+
+For either path, leave **SHA-256-Fingerabdruck** (`tlsCertificateSHA256`) unset for a certificate issued from this CSR. The gateway locates the matching local key.
+
+## Verify the active certificate
+
+Confirm **Aktiver Hostname**, **Identität**, and **Gültig bis** in the TLS pane, then test HTTPS with the DNS name from a separate client. During a replacement the previous valid certificate can remain active, so check the displayed fingerprint or expiry against the certificate you just issued.
+
+![TLS settings with the active certificate and CSR controls](../../../assets/settings.png)
+
+[Client download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)

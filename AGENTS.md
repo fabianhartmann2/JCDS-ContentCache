@@ -158,7 +158,7 @@ The reviewed source revisions are pinned in `skills-lock.json`, with upstream MI
 | `changelog-keeper` | Maintain the root `CHANGELOG.md` and the running record of user-visible changes. |
 | `release-notes-writer` | Draft user-facing notes for a specific release, including upgrade steps and breaking changes when applicable. |
 
-Use the root `README.md` to explain the product, requirements, and shortest path to first use. Keep detailed documentation in `docs/`. Give users and administrators clear paths to installation, configuration, and operation. Keep developer material on a separate path. Organize detailed content by Diátaxis intent (tutorial, how-to, reference, or explanation), and link between related pages instead of duplicating details.
+Use the root `README.md` to explain the product, requirements, and shortest path to first use. Keep detailed product guides in `website/src/content/docs/`. The root `docs/` directory contains links for existing repository bookmarks. Give users and administrators clear paths to installation, configuration, and operation. Keep developer material on a separate path. Organize detailed content by Diátaxis intent (tutorial, how-to, reference, or explanation), and link between related pages instead of duplicating details.
 
 Write professional, accessible English in GitHub-compatible Markdown. Match the restrained visual style of the native macOS app. Use Mermaid diagrams when they clarify architecture or workflows. Use screenshots captured from the actual app with sanitized demonstration data. Check screenshots, logs, links, and examples for sensitive information before including them in public documentation.
 
@@ -169,3 +169,13 @@ Routine edits can proceed within the requested scope. Obtain explicit approval f
 - [SF Symbols](https://developer.apple.com/sf-symbols/)
 - [SwiftUI](https://developer.apple.com/documentation/swiftui/)
 - [AppKit](https://developer.apple.com/documentation/appkit/)
+
+## Documentation website
+
+Astro Starlight builds the static English documentation from `website/`. Keep its Node version, dependencies, and lockfile inside that directory. Use the existing Starlight layout and components. Keep website code and build dependencies out of the native application.
+
+Update the canonical guide whenever application behavior, config keys, defaults, security, deployment, monitoring, or CLI commands change. Load the relevant repository documentation skills before editing. Verify behavior against the implementation and test runnable examples with synthetic data. Keep tutorials, how-to guides, reference, and explanation focused on their respective reader tasks.
+
+Use relative Markdown file links so readers can follow them on GitHub. The build resolves them to routes under the GitHub Pages base path. Use stable document titles and heading anchors. Store demonstration screenshots in `website/src/assets/` and keep each downloadable profile in `website/src/examples/` as the source for its download and displayed code. Keep Mermaid source in the canonical guide and let the build generate diagrams.
+
+For site changes, run the production validation and browser checks in [CONTRIBUTING.md](CONTRIBUTING.md#develop-the-documentation-site). Confirm that links, images, search, copyable code, and downloads work under `/JCDS-ContentCache/` and check both themes, narrow widths, and keyboard navigation. Publishing and GitHub Pages settings require explicit approval.

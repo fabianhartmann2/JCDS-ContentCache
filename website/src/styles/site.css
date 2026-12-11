@@ -1,0 +1,73 @@
+:root {
+  --sl-font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --sl-color-accent-low: #0d2b49;
+  --sl-color-accent: #52a1f7;
+  --sl-color-accent-high: #b4daff;
+  --sl-color-bg: #12161d;
+  --sl-color-bg-nav: #171d26;
+  --sl-color-bg-sidebar: #171d26;
+  --sl-content-width: 49rem;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e7f2ff;
+  --sl-color-accent: #005fbb;
+  --sl-color-accent-high: #063f7f;
+  --sl-color-bg: #ffffff;
+  --sl-color-bg-nav: #f8fafc;
+  --sl-color-bg-sidebar: #f8fafc;
+}
+.site-title img {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 3px;
+}
+.sl-markdown-content img {
+  height: auto;
+}
+.sl-markdown-content .diagram-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 1.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.625rem;
+}
+.diagram-scroll img {
+  display: block;
+  width: 100%;
+  min-width: 35rem;
+  margin: 0;
+}
+.diagram-scroll .diagram-dark,
+:root[data-theme='dark'] .diagram-scroll .diagram-light {
+  display: none;
+}
+:root[data-theme='dark'] .diagram-scroll .diagram-dark {
+  display: block;
+}
+.sl-markdown-content .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.sl-markdown-content .table-scroll > table {
+  display: table;
+  overflow: visible;
+  width: 100%;
+}
+
+/* Keep the visible label and accessible name in sync. The shortcut still works. */
+site-search button[data-open-modal] > kbd {
+  display: none;
+}
+
+.home-cards .card {
+  border-radius: 0.75rem;
+}
+@media (min-width: 65rem) {
+  .home-cards > .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

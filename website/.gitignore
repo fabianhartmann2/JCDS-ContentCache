@@ -1,0 +1,4 @@
+/.astro/
+/astro-env.d.ts
+/dist/
+/node_modules/
