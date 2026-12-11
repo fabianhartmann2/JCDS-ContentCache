@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+[[ ${3:-} == / ]] || exit 0
+
+scripts=$(dirname "$0")
+source "$scripts/launchd-functions"
+verify_pilot_app
+for service in gateway helper; do
+    label="$pilot_prefix.$service"
+    check_legacy_job "$service" || { echo "Unexpected legacy launchd files for $service." >&2; exit 1; }
+    /bin/rm -f "/Library/LaunchDaemons/$label.plist" "/Library/PrivilegedHelperTools/$label"
+done
+/bin/rm -f "$pilot_maintenance"
+pilot_registration refresh 'Register services from the new bundle'
+pilot_reopen_ui_after_update "$scripts" || echo "JCDS Cacher: The updated app could not be reopened." >&2
+
+archive_relocated_pilot || echo "The previous relocated pilot copy could not be archived." >&2

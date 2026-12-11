@@ -1,0 +1,172 @@
+pilot_prefix=ch.appfruit.jcds-cache.platform
+pilot_app_identifier=ch.appfruit.JCDSCacher
+pilot_team=REPLACE_WITH_TEAM_ID
+pilot_app="/Applications/JCDS Asset Cache.app"
+pilot_services="$pilot_app/Contents/Helpers/JCDS Asset Cache Services.app"
+pilot_support="/Library/Application Support/$pilot_prefix"
+pilot_registrar="$pilot_services/Contents/MacOS/JCDSServiceRegistration"
+pilot_maintenance="$pilot_support/.maintenance-boot"
+
+verify_pilot_app() {
+    local identifier="${1:-$pilot_app_identifier}"
+    local app_path="${2:-$pilot_app}"
+    [[ -d $app_path && ! -L $app_path && $(/usr/bin/stat -f '%u' "$app_path") == 0 ]] || return 1
+    /usr/bin/codesign --verify --strict --deep "$app_path" &&
+        /usr/bin/codesign --verify --strict \
+            -R="anchor apple generic and identifier \"$identifier\" and certificate leaf[subject.OU] = \"$pilot_team\"" "$app_path"
+}
+
+archive_relocated_pilot() (
+    # PackageKit generated this localized wrapper during the first identity
+    # migration attempt. Archive it only if it contains installer output.
+    shopt -s dotglob nullglob
+    local parent="/Applications/JCDS Asset Cache.localized" relocated metadata archive expected=1
+    relocated="$parent/JCDS Asset Cache.app"
+    metadata="$parent/.localized"
+    [[ -d $parent && ! -L $parent && $(/usr/bin/stat -f '%u' "$parent") == 0 ]] || return 0
+    [[ -d $metadata && ! -L $metadata && $(/usr/bin/stat -f '%u' "$metadata") == 0 ]] || return 0
+    local children=("$parent"/*) localization=("$metadata"/*)
+    [[ ${#localization[@]} == 1 && -f "$metadata/en.strings" && ! -L "$metadata/en.strings" ]] || return 0
+    [[ $(/usr/bin/plutil -extract 'JCDS Asset Cache' raw -o - "$metadata/en.strings") == 'JCDS Cacher' ]] || return 0
+    if [[ -e $relocated || -L $relocated ]]; then
+        verify_pilot_app "$pilot_app_identifier" "$relocated" 2>/dev/null || return 0
+        [[ $(/usr/bin/plutil -extract CFBundleVersion raw -o - "$relocated/Contents/Info.plist") == 0.5.11 ]] || return 0
+        expected=2
+    fi
+    [[ ${#children[@]} == "$expected" ]] || return 0
+    archive=$(/usr/bin/mktemp -d "$pilot_support/previous-install.XXXXXXXX") || return
+    /bin/mv "$parent" "$archive/"
+)
+
+# Some launchd requests can wait for a process to start. Run those commands
+# in their own process group so a timeout also closes any inherited log pipes.
+pilot_timeout() {
+    /usr/bin/perl -e '
+        use POSIX qw(setpgid WNOHANG);
+        use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
+
+        my $timeout = shift;
+        my $pid = fork;
+        defined $pid or die "fork: $!\n";
+        if ($pid == 0) {
+            defined setpgid(0, 0) or die "setpgid: $!\n";
+            exec @ARGV or die "exec $ARGV[0]: $!\n";
+        }
+        setpgid($pid, $pid); # The child sets its own group before exec, too.
+        my $deadline = clock_gettime(CLOCK_MONOTONIC) + $timeout;
+        while (1) {
+            my $child = waitpid($pid, WNOHANG);
+            if ($child == $pid) {
+                exit (($? & 127) ? 128 + ($? & 127) : $? >> 8);
+            }
+            exit 125 if $child < 0;
+            if (clock_gettime(CLOCK_MONOTONIC) >= $deadline) {
+                kill "KILL", -$pid, $pid;
+                waitpid($pid, 0);
+                exit 124;
+            }
+            sleep 0.1;
+        }
+    ' "$@"
+}
+
+pilot_command() {
+    local seconds="$1" description="$2" result
+    shift 2
+    echo "JCDS Cacher: $description"
+    if pilot_timeout "$seconds" "$@"; then
+        return 0
+    else
+        result=$?
+    fi
+    if [[ $result == 124 ]]; then
+        echo "JCDS Cacher: $description timed out after ${seconds}s." >&2
+    else
+        echo "JCDS Cacher: $description failed (exit $result)." >&2
+    fi
+    return "$result"
+}
+
+pilot_registration() {
+    local action="$1" description="$2" console_uid
+    console_uid=$(/usr/bin/stat -f '%u' /dev/console) || return
+    if [[ $console_uid != 0 ]] && pilot_timeout 3 /bin/launchctl print "gui/$console_uid" >/dev/null 2>&1; then
+        pilot_command 30 "$description" /bin/launchctl asuser "$console_uid" "$pilot_registrar" "$action"
+    else
+        pilot_command 30 "$description" "$pilot_registrar" "$action"
+    fi
+}
+
+pilot_console_session() {
+    local uid domain asid
+    uid=$(/usr/bin/stat -f '%u' /dev/console) || return
+    [[ $uid =~ ^[1-9][0-9]*$ ]] || return 1
+    domain=$(pilot_timeout 3 /bin/launchctl print "gui/$uid" 2>/dev/null) || return
+    asid=$(/usr/bin/awk '$1 == "asid" && $2 == "=" { print $3; exit }' <<< "$domain")
+    [[ $asid =~ ^[0-9]+$ ]] || return 1
+    printf '%s %s\n' "$uid" "$asid"
+}
+
+pilot_quit_ui_for_update() (
+    local scripts="$1" session uid stage state
+    session=$(pilot_console_session) || return 0
+    uid=${session%% *}
+    stage=$(/usr/bin/mktemp -d /private/tmp/jcds-update.XXXXXXXX) || return
+    trap '/bin/rm -f "$stage/JCDSServiceRegistration"; /bin/rmdir "$stage"' EXIT
+    /usr/bin/install -m 0755 "$scripts/JCDSServiceRegistration" "$stage/JCDSServiceRegistration" || return
+    /bin/chmod 0755 "$stage" || return
+    # PackageKit keeps its scripts in a private directory. Run the signed copy
+    # as the console user so AppKit sees the correct login session.
+    state=$(pilot_timeout 12 /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- \
+        "$stage/JCDSServiceRegistration" quit-running-app "$pilot_app") || return
+    case "$state" in
+        closed) printf '%s\n' "$session" > "$scripts/.reopen-ui" ;;
+        not-running) return 0 ;;
+        *) echo "JCDS Cacher: Unexpected result while closing the running app." >&2; return 1 ;;
+    esac
+)
+
+pilot_reopen_ui_after_update() {
+    local scripts="$1" saved session uid
+    [[ -f "$scripts/.reopen-ui" ]] || return 0
+    IFS= read -r saved < "$scripts/.reopen-ui" || return
+    /bin/rm -f "$scripts/.reopen-ui" || return
+    session=$(pilot_console_session) || return 0
+    [[ $saved == "$session" ]] || return 0
+    uid=${session%% *}
+    pilot_command 12 'Reopen the app in its previous login session' \
+        /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- /usr/bin/open -g "$pilot_app"
+}
+
+wait_for_pilot_unregistration() {
+    local job="system/$pilot_prefix.$1" attempt result
+    for attempt in {1..15}; do
+        if pilot_timeout 3 /bin/launchctl print "$job" >/dev/null 2>&1; then
+            /bin/sleep 1
+        else
+            result=$?
+            # launchctl returns 113 when the service label has been removed.
+            if [[ $result == 113 ]]; then return 0; fi
+            echo "JCDS Cacher: Could not check $job (exit $result)." >&2
+            return "$result"
+        fi
+    done
+    echo "JCDS Cacher: $job is still registered. Leaving the installed bundle in place." >&2
+    return 1
+}
+
+check_legacy_job() {
+    local label="$pilot_prefix.$1" plist program
+    plist="/Library/LaunchDaemons/$label.plist"
+    program="/Library/PrivilegedHelperTools/$label"
+    if [[ -e $plist || -L $plist ]]; then
+        [[ -f $plist && ! -L $plist && $(/usr/bin/stat -f '%u' "$plist") == 0 ]] || return 1
+        [[ $(/usr/bin/plutil -extract Label raw -o - "$plist") == "$label" ]] || return 1
+        [[ $(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$plist") == "$program" ]] || return 1
+    fi
+    if [[ -e $program || -L $program ]]; then
+        [[ -f $program && ! -L $program && $(/usr/bin/stat -f '%u' "$program") == 0 ]] || return 1
+        /usr/bin/codesign --verify --strict \
+            -R="anchor apple generic and identifier \"$label\" and certificate leaf[subject.OU] = \"$pilot_team\"" "$program"
+    fi
+}

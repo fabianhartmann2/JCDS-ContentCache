@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+[[ ${3:-} == / ]] || exit 0
+
+scripts=$(dirname "$0")
+source "$scripts/launchd-functions"
+if [[ -L $pilot_support || ( -e $pilot_support && $(/usr/bin/stat -f '%u:%Lp' "$pilot_support") != 0:700 ) ]]; then
+    echo "The pilot support directory must be root-owned with mode 0700." >&2
+    exit 1
+fi
+
+# Refuse to replace an unrelated bundle at the pilot's install path.
+if [[ -e $pilot_app || -L $pilot_app ]]; then
+    verify_pilot_app 2>/dev/null || verify_pilot_app "$pilot_prefix.admin" || exit 1
+fi
+
+for service in gateway helper; do
+    check_legacy_job "$service" || { echo "Unexpected legacy launchd files for $service." >&2; exit 1; }
+done
+if [[ -d $pilot_app ]]; then
+    pilot_quit_ui_for_update "$scripts" || {
+        echo "JCDS Cacher: Could not close the running app. Leaving the installation in place." >&2
+        exit 1
+    }
+fi
+# If preinstall fails after quitting the app, reopen the previous bundle.
+trap '[[ $? == 0 ]] || pilot_reopen_ui_after_update "$scripts" || :' EXIT
+for service in gateway helper; do
+    label="$pilot_prefix.$service"
+    if [[ -f /Library/LaunchDaemons/$label.plist ]] && /bin/launchctl print "system/$label" >/dev/null 2>&1; then
+        pilot_command 15 "Unload legacy $service" /bin/launchctl bootout "system/$label"
+    fi
+done
+if [[ -d "$pilot_services/Contents/Library/LaunchDaemons" ]]; then
+    # Verify the installed bundle above, then remove its launchd jobs before
+    # PackageKit replaces its files. Older registrars return before reaping.
+    if ! pilot_registration unregister 'Unregister installed background services' ||
+        ! wait_for_pilot_unregistration gateway || ! wait_for_pilot_unregistration helper; then
+        pilot_registration register 'Restore installed background services' || :
+        exit 1
+    fi
+fi

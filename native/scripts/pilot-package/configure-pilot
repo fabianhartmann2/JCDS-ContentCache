@@ -1,0 +1,67 @@
+#!/bin/bash
+set -euo pipefail
+
+support="/Library/Application Support/ch.appfruit.jcds-cache.platform"
+if [[ $EUID != 0 ]]; then
+    echo "Run configure-pilot as root." >&2
+    exit 1
+fi
+if [[ ${1:-} != --locked ]]; then
+    [[ $# == 3 ]] || { echo "Usage: configure-pilot legacy.json trusted-root.pem probe-host" >&2; exit 2; }
+    exec /usr/bin/lockf -kt 0 "$support/.import.lock" "$0" --locked "$@"
+fi
+shift
+[[ $# == 3 ]] || exit 2
+source_config=$1
+ca=$2
+host=$3
+[[ -r $source_config && -r $ca && $host =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || {
+    echo "Supply a readable legacy configuration, CA PEM and DNS name or IPv4 probe host." >&2
+    exit 2
+}
+
+source "$(dirname "$0")/launchd-functions"
+verify_pilot_app
+current=$("$pilot_registrar" status)
+if ! /usr/bin/grep -Fxq "helper enabled" <<<"$current" || ! /usr/bin/grep -Fxq "gateway enabled" <<<"$current"; then
+    echo "Allow the pilot background services in Login Items before importing the configuration." >&2
+    exit 1
+fi
+
+helper="$pilot_services/Contents/MacOS/JCDSCacheHelper"
+staged=$(/usr/bin/mktemp "$support/.candidate.XXXXXXXX")
+revision=
+cleanup() {
+    local result=$?
+    if [[ -n $revision ]]; then
+        "$helper" --rollback-cache-import "$revision" || echo "Could not roll back the import." >&2
+    fi
+    /bin/rm -f "$staged"
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+/usr/bin/install -o root -g wheel -m 0600 "$source_config" "$staged"
+candidate=$("$helper" --import-jamf-cache "$staged")
+read -r revision address port ready_path <<<"$candidate"
+[[ $revision =~ ^[0-9A-F-]{36}$ && $port =~ ^[0-9]+$ && $ready_path == /* ]] || exit 1
+case "$address" in
+    0.0.0.0) address=127.0.0.1 ;;
+    ::) address='[::1]' ;;
+    *:*) address="[$address]" ;;
+esac
+
+for ((attempt = 0; attempt < 30; attempt++)); do
+    if /usr/bin/curl -fsS --noproxy '*' --cacert "$ca" --connect-to "::$address:$port" \
+        --max-time 2 "https://$host:$port$ready_path" >/dev/null 2>&1 &&
+        "$helper" --finish-cache-import "$revision" 2>/dev/null; then
+        revision=
+        echo "The legacy configuration was imported into system preferences and both services are ready."
+        exit 0
+    fi
+    /bin/sleep 1
+done
+echo "The imported configuration did not become ready over trusted HTTPS." >&2
+exit 1

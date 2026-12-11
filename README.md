@@ -1,77 +1,18 @@
-# JCDS Content Cache
+# JCDS Cacher
 
-Filesystem-backed pull-through package delivery for Jamf Cloud Distribution Service (JCDS).
+JCDS Cacher caches Jamf Cloud Distribution Service packages on an Apple Silicon Mac. Managed clients download packages over HTTPS from the cache. When a package is missing, the helper downloads it from JCDS and verifies its size and SHA3-512 digest before publishing it. Concurrent requests for the same package can share that download.
 
-> **Status:** Early implementation. The current helper validates configuration, exposes health endpoints and rejects unsafe package paths. OAuth, Jamf resolution, streaming download and atomic publication are the next vertical-slice work.
+The SwiftUI app shows request sources, delivered bytes, active downloads, package inventory, network utilisation and events. The gateway and helper run as macOS background services. Settings can be managed locally or enforced with a Jamf Pro configuration profile.
 
-## Intended behavior
+## Install and operate
 
-Clients request a stable internal URL such as:
+- [Install, configure and verify the service](docs/production-deployment.md)
+- [Jamf Pro configuration profile keys, TLS certificates and CSR](docs/jamf-mdm-configuration.md)
+- [Monitoring, events and webhook delivery](docs/webhook-monitoring.md)
+- [Release acceptance for 0.5.33](native/README.md#release-acceptance-for-0533)
 
-```text
-GET https://packages.example.invalid:8443/packages/ExampleFile.pkg
-```
+JCDS Cacher requires Apple Silicon and macOS 26 or newer. The installer name is **JCDS Asset Cache** and the app appears as **JCDS Cacher**. The 0.5.33 Jamf deployment, rollback and load test passed. The staged production rollout is pending.
 
-NGINX serves a completed package directly from:
+## Develop
 
-```text
-/srv/jamf-store/packages/ExampleFile.pkg
-```
-
-On a miss, NGINX calls the internal Go helper. The helper will obtain a short-lived OAuth token, resolve a temporary JCDS URL, validate its destination, stream the object to the first client, and atomically publish the completed file for later local delivery.
-
-## Current repository contents
-
-- `cmd/cache-helper`: service entry point and graceful shutdown
-- `internal/config`: strict non-secret configuration
-- `internal/pathpolicy`: v1 package filename validation
-- `internal/httpapi`: health endpoints and safe miss-request validation
-- `deploy/nginx`: local-hit and helper-miss routing
-- `deploy/compose`: local two-container development stack
-- `docs`: requirements and phased execution plan
-
-## Local development
-
-Requirements:
-
-- Go version declared in `go.mod`
-- Docker with Compose for the two-container stack
-
-Run unit tests:
-
-```console
-go test ./...
-```
-
-Start the development stack:
-
-```console
-docker compose -f deploy/compose/compose.yaml up --build
-```
-
-Check the helper through NGINX:
-
-```console
-curl --fail http://localhost:8081/livez
-curl --fail http://localhost:8081/readyz
-```
-
-The development listener is intentionally plain HTTP on port 8081. Production TLS, enterprise access controls and credentials will be added only after the relevant open questions are resolved.
-
-## Configuration
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `CACHE_HELPER_LISTEN_ADDRESS` | `:8080` | Internal helper listener |
-| `CACHE_STORE_ROOT` | `/srv/jamf-store` | Absolute root of the filename-preserving package store |
-
-No credentials belong in this repository. Future Jamf client secrets must be supplied by the selected runtime secret mechanism.
-
-## Documentation
-
-- `docs/requirements.md` — normative product and technical requirements
-- `docs/execution-plan.md` — active phase plan, gates and open-question register
-
-## License
-
-No license has been selected yet. Until one is added, normal copyright rules apply.
+The Xcode project, Swift package and installer scripts are in [`native/`](native/). The [developer guide](native/README.md) covers builds, tests, architecture and notarised packaging. GitHub Actions builds and tests the app on macOS.
