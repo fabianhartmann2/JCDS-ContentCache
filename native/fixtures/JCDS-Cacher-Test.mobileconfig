@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadIdentifier</key>
+	<string>ch.appfruit.JCDSCacher.example</string>
+	<key>PayloadUUID</key>
+	<string>013E9057-3161-4E9A-86EE-9827D02B3581</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadDisplayName</key>
+	<string>JCDS Cacher – Testprofil</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadOrganization</key>
+	<string>appfruit</string>
+	<key>PayloadDescription</key>
+	<string>Beispielprofil für erzwungene Einstellungen und Hintergrunddienste. Scope in Jamf Pro auf den vorgesehenen Test-Mac begrenzen.</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.ManagedClient.preferences</string>
+			<key>PayloadIdentifier</key>
+			<string>ch.appfruit.JCDSCacher.example.settings</string>
+			<key>PayloadUUID</key>
+			<string>4A93C342-E35F-455E-975D-1D12160EA75E</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>JCDS Cacher – Einstellungen</string>
+			<key>PayloadContent</key>
+			<dict>
+				<key>ch.appfruit.JCDSAssetCache</key>
+				<dict>
+					<key>Forced</key>
+					<array>
+						<dict>
+							<key>mcx_preference_settings</key>
+							<dict>
+								<key>maxConcurrentFills</key>
+								<integer>5</integer>
+								<key>metricsRetentionDays</key>
+								<integer>7</integer>
+								<key>metricsPackageInventory</key>
+								<string>summary</string>
+								<key>metricsDebugMode</key>
+								<false/>
+								<key>metricsSnapshotIntervalSeconds</key>
+								<integer>30</integer>
+								<key>metricsWebhookEnabled</key>
+								<false/>
+								<key>metricsWebhookAllowPrivateIPs</key>
+								<false/>
+								<key>metricsWebhookAuthMode</key>
+								<string>none</string>
+								<key>metricsWebhookMaxAttempts</key>
+								<integer>3</integer>
+								<key>metricsWebhookTimeoutSeconds</key>
+								<integer>10</integer>
+							</dict>
+						</dict>
+					</array>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.servicemanagement</string>
+			<key>PayloadIdentifier</key>
+			<string>ch.appfruit.JCDSCacher.example.services</string>
+			<key>PayloadUUID</key>
+			<string>28B1ECB3-54BA-466B-9869-1D52BB78E326</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>JCDS Cacher – Hintergrunddienste</string>
+			<key>Rules</key>
+			<array>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.gateway</string>
+				</dict>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.helper</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

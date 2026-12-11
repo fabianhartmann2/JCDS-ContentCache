@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadIdentifier</key>
+	<string>ch.appfruit.jcds-cache.platform.settings-test</string>
+	<key>PayloadUUID</key>
+	<string>FC37D1BB-2AE7-4DD0-AB79-B383C7033D3E</string>
+	<key>PayloadDisplayName</key>
+	<string>JCDS Cache Settings Test</string>
+	<key>PayloadDescription</key>
+	<string>Sets the test gateway helper's maximum concurrent fills to 5.</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.ManagedClient.preferences</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>ch.appfruit.jcds-cache.platform.settings-test.policy</string>
+			<key>PayloadUUID</key>
+			<string>7CF071EC-1F77-4E8E-B8D9-8EDD04A44298</string>
+			<key>PayloadDisplayName</key>
+			<string>Cache fill limit</string>
+			<key>PayloadContent</key>
+			<dict>
+				<key>ch.appfruit.JCDSAssetCache</key>
+				<dict>
+					<key>Forced</key>
+					<array>
+						<dict>
+							<key>mcx_preference_settings</key>
+							<dict>
+								<key>maxConcurrentFills</key>
+								<integer>5</integer>
+							</dict>
+						</dict>
+					</array>
+				</dict>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,864 @@
+import AppKit
+import Charts
+import PlatformIPC
+import SwiftUI
+
+struct ObservabilityOverview: View {
+    let snapshot: ObservationSnapshot
+    let state: FeedState
+    let activeClientDownloads: Int?
+    let activeJCDSDownloads: Int?
+    @State private var showsPressure = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                MonitorHeading(title: "Cache-Übersicht", state: state, updated: snapshot.interval.end)
+                if state.showsCachedSamples { StaleDataNotice() }
+                LiveDownloadSummary(clients: activeClientDownloads, jcds: activeJCDSDownloads)
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 14) {
+                        requestsSummary
+                        cacheSummary
+                        downloadsSummary
+                        sharedSummary
+                        Divider()
+                        pressureButton
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top, spacing: 14) {
+                            requestsSummary
+                            cacheSummary
+                            pressureButton
+                        }
+                        HStack(alignment: .top, spacing: 14) {
+                            downloadsSummary
+                            sharedSummary
+                        }
+                    }
+                }
+                if let served = snapshot.servedData {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("Ausgelieferte Daten").font(.headline).accessibilityAddTraits(.isHeader)
+                        HStack(alignment: .top, spacing: 14) {
+                            servedValue("Gesamt", bytes: served.total)
+                            servedValue("Aus dem Cache", bytes: served.cache)
+                            if let shared = served.shared {
+                                servedValue("Geteilte Downloads", bytes: shared)
+                                    .help("Daten an Clients, die einen bereits laufenden JCDS-Download mitnutzen.")
+                            }
+                            servedValue("Von JCDS", bytes: served.jcds)
+                                .help("Daten aus dem laufenden JCDS-Download an den Client, der ihn gestartet hat.")
+                        }
+                    }
+                }
+                Divider()
+                OverviewTimeSeries(interval: snapshot.interval, requestIntervalMinutes: snapshot.intervalMinutes,
+                                   demand: snapshot.demand, activity: snapshot.downloadActivity)
+                Divider()
+                subnetChart
+            }
+            .monitorPadding()
+        }
+        .sheet(isPresented: $showsPressure) {
+            CachePressureExplanation(pressure: snapshot.pressure)
+        }
+    }
+
+    private func servedValue(_ title: String, bytes: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(bytes, format: .byteCount(style: .file)).font(.title3.weight(.semibold)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var requestsSummary: some View {
+        SummaryValue(title: "Paketabrufe", value: snapshot.requests.formatted(), detail: "Im Zeitraum")
+    }
+
+    private var cacheSummary: some View {
+        SummaryValue(title: "Cache-Treffer", value: snapshot.localHits.formatted(), detail: "Aus lokalem Cache")
+    }
+
+    private var downloadsSummary: some View {
+        SummaryValue(title: "JCDS-Downloads", value: snapshot.downloads.formatted(), detail: "Beim Ursprung gestartet")
+    }
+
+    private var sharedSummary: some View {
+        SummaryValue(title: "Geteilte Abrufe", value: snapshot.sharedRequests.formatted(), detail: "Laufenden Download geteilt")
+    }
+
+    private var pressureButton: some View {
+        Button { showsPressure = true } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Cache-Druck").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text("\(snapshot.pressure.percent) %").font(.title.weight(.semibold)).monospacedDigit()
+                    Text("Maximum im Zeitraum").font(.caption).foregroundStyle(.secondary)
+                }
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .help("Berechnung des Cache-Drucks anzeigen")
+    }
+
+    private var subnetChart: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Paketabrufe nach Quellnetz").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Automatisch gruppiert · IPv4 /24 · IPv6 /64").font(.caption).foregroundStyle(.secondary)
+            }
+            if let maximum = snapshot.subnets.map(\.requests).max(), maximum > 0 {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    ForEach(snapshot.subnets) { item in
+                        GridRow {
+                            Text(item.prefix)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                            GeometryReader { proxy in
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color.accentColor)
+                                    .frame(width: proxy.size.width * Double(item.requests) / Double(maximum))
+                            }
+                            .frame(height: 12)
+                            .accessibilityHidden(true)
+                            Text(item.requests, format: .number)
+                                .monospacedDigit()
+                                .gridColumnAlignment(.trailing)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(item.prefix)
+                        .accessibilityValue(Text("\(item.requests) Paketabrufe"))
+                    }
+                }
+                .font(.callout)
+            } else {
+                Text("Für diesen Zeitraum liegen keine Paketabrufe vor.").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct OverviewTimeSeries: View {
+    private enum Diagram {
+        case requests, downloads
+    }
+
+    private enum RequestSeries: String, CaseIterable, Identifiable {
+        case requests = "Paketabrufe"
+        case cache = "Cache-Treffer"
+        case downloads = "JCDS-Downloads"
+
+        var id: Self { self }
+        var color: Color {
+            switch self {
+            case .requests: .blue
+            case .cache: .teal
+            case .downloads: .orange
+            }
+        }
+        var symbol: String { self == .requests ? "minus" : "ellipsis" }
+        var stroke: StrokeStyle {
+            switch self {
+            case .requests: StrokeStyle(lineWidth: 3)
+            case .cache: StrokeStyle(lineWidth: 1.5, dash: [6, 3])
+            case .downloads: StrokeStyle(lineWidth: 2, dash: [2, 3])
+            }
+        }
+        func count(_ point: DemandInterval) -> Int {
+            switch self {
+            case .requests: point.requests
+            case .cache: point.cacheHits
+            case .downloads: point.downloads
+            }
+        }
+    }
+
+    let interval: DateInterval
+    let requestIntervalMinutes: Int
+    let demand: [DemandInterval]
+    let activity: DownloadActivityHistory?
+    @State private var diagram = Diagram.requests
+    @State private var selectedTime: Date?
+
+    private var timeDomain: ClosedRange<Date> {
+        let firstRequest = demand.first?.time ?? interval.start
+        let firstDownload = activity?.points.first?.start ?? interval.start
+        return min(interval.start, firstRequest, firstDownload)...interval.end
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text("Zeitverlauf").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Picker("Diagramm im Zeitverlauf", selection: $diagram) {
+                    Text("Paketabrufe").tag(Diagram.requests)
+                    Text("Laufende Downloads").tag(Diagram.downloads)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            switch diagram {
+            case .requests:
+                Text(requestIntervalMinutes == 1_440 ? "Anzahl pro Tag" : "Anzahl pro \(requestIntervalMinutes) Min.")
+                    .font(.caption).foregroundStyle(.secondary)
+                demandChart
+                HStack(spacing: 16) {
+                    ForEach(RequestSeries.allCases) { series in
+                        Label(series.rawValue, systemImage: series.symbol).foregroundStyle(series.color)
+                    }
+                }
+                .font(.caption)
+                if let point = nearestReadout {
+                    Text("\(point.time, format: .observabilityDateTime) · \(point.requests) Paketabrufe · \(point.cacheHits) Treffer · \(point.downloads) JCDS-Downloads · \(point.sharedRequests) geteilt")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            case .downloads:
+                if let activity, !activity.points.isEmpty {
+                    DownloadHistoryChart(activity: activity, timeDomain: timeDomain,
+                                         usesDateLabels: interval.duration > 86_400, selection: $selectedTime)
+                } else {
+                    ContentUnavailableView("Noch kein Download-Verlauf", systemImage: "chart.xyaxis.line",
+                                           description: Text("Für den gewählten Zeitraum sind keine Messwerte verfügbar."))
+                        .frame(maxWidth: .infinity, minHeight: 208)
+                }
+            }
+        }
+        .onChange(of: requestIntervalMinutes) { selectedTime = nil }
+        .onChange(of: diagram) { selectedTime = nil }
+    }
+
+    private var nearestReadout: DemandInterval? {
+        guard let selectedTime, interval.end >= selectedTime else { return nil }
+        return demand.last { $0.time <= selectedTime }
+    }
+
+    private var demandChart: some View {
+        let peak = demand.reduce(0) { max($0, $1.requests, $1.cacheHits, $1.downloads) }
+        return Chart {
+            ForEach(RequestSeries.allCases) { series in
+                ForEach(demand) { point in
+                    requestMark(series, point: point, at: point.time)
+                }
+                if let latest = demand.last, latest.time < interval.end {
+                    requestMark(series, point: latest, at: interval.end)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let nearestReadout {
+                RuleMark(x: .value("Auswahl", nearestReadout.time)).foregroundStyle(.secondary).accessibilityHidden(true)
+                ForEach(RequestSeries.allCases) { series in
+                    PointMark(x: .value("Intervall", nearestReadout.time), y: .value("Anzahl", series.count(nearestReadout)))
+                        .foregroundStyle(series.color)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: interval.duration > 86_400, peak: peak)
+        .chartXSelection(value: $selectedTime)
+        .chartIntervalHover($selectedTime)
+        .frame(height: 208)
+        .accessibilityLabel("Paketabrufe, Cache-Treffer und JCDS-Downloads im Zeitverlauf")
+        .accessibilityHint("Wähle einen Zeitpunkt im Diagramm, um die Werte für dieses Intervall zu sehen.")
+    }
+
+    private func requestMark(_ series: RequestSeries, point: DemandInterval, at time: Date) -> some ChartContent {
+        LineMark(x: .value("Intervall", time), y: .value("Anzahl", series.count(point)),
+                 series: .value("Serie", series.rawValue))
+            .interpolationMethod(.stepEnd)
+            .lineStyle(series.stroke)
+            .foregroundStyle(series.color)
+            .accessibilityLabel(series.rawValue)
+    }
+}
+
+private extension View {
+    func chartTimelineAxes(timeDomain: ClosedRange<Date>, usesDateLabels: Bool, peak: Int) -> some View {
+        let step = peak <= 6 ? 1 : max(5, ((peak + 24) / 25) * 5)
+        let maximum = max(step * 2, (peak + step - 1) / step * step)
+        return chartXScale(domain: timeDomain, range: .plotDimension(endPadding: 24))
+            .chartYScale(domain: 0...maximum)
+            .chartXAxis {
+                AxisMarks(position: .bottom, values: .automatic(desiredCount: 5)) { _ in
+                    AxisGridLine()
+                    if usesDateLabels {
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    } else {
+                        AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: Array(stride(from: 0, through: maximum, by: step)))
+            }
+    }
+
+    func chartIntervalHover(_ selection: Binding<Date?>) -> some View {
+        chartOverlay { proxy in
+            GeometryReader { geometry in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        if case .active(let location) = phase,
+                           let anchor = proxy.plotFrame, geometry[anchor].contains(location) {
+                            selection.wrappedValue = proxy.value(atX: location.x - geometry[anchor].minX)
+                        } else {
+                            selection.wrappedValue = nil
+                        }
+                    }
+            }
+        }
+    }
+}
+
+private struct DownloadHistoryChart: View {
+    private enum Source: String {
+        case clients = "An Clients"
+        case jcds = "Von JCDS"
+
+        var color: Color { self == .clients ? .blue : .orange }
+        var symbol: String { self == .clients ? "minus" : "ellipsis" }
+
+        func value(for point: DownloadActivityInterval) -> Int? {
+            self == .clients ? point.clients : point.jcds
+        }
+    }
+
+    private struct Segment: Identifiable {
+        let id: Date
+        var values: [Measurement]
+    }
+
+    private struct Measurement: Identifiable {
+        let id: Date
+        let count: Int
+    }
+
+    let activity: DownloadActivityHistory
+    let timeDomain: ClosedRange<Date>
+    let usesDateLabels: Bool
+    @Binding var selection: Date?
+
+    private var intervalSeconds: TimeInterval { Double(activity.intervalMinutes * 60) }
+
+    private var selectedPoint: DownloadActivityInterval? {
+        guard let selection, let point = activity.points.last(where: { $0.start <= selection }),
+              selection.timeIntervalSince(point.start) < intervalSeconds else { return nil }
+        return point
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(activity.intervalMinutes == 1_440 ? "Gemessene Spitze je Serie und Tag" :
+                    "Gemessene Spitze je Serie · Intervall \(activity.intervalMinutes) Min.")
+                .font(.caption).foregroundStyle(.secondary)
+            chart
+            HStack(spacing: 16) {
+                legend(.clients)
+                legend(.jcds)
+            }
+            .font(.caption)
+            if let selectedPoint {
+                let jcds = selectedPoint.jcds?.formatted() ?? "—"
+                Text("\(selectedPoint.start, format: .observabilityDateTime) · An Clients \(selectedPoint.clients) · Von JCDS \(jcds)")
+                    .font(.callout).monospacedDigit()
+            }
+        }
+    }
+
+    private var chart: some View {
+        let selected = selectedPoint
+        let peak = activity.points.reduce(0) { max($0, $1.clients, $1.jcds ?? 0) }
+        return Chart {
+            marks(for: .clients)
+            marks(for: .jcds)
+            if let selected {
+                RuleMark(x: .value("Auswahl", selected.start))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                PointMark(x: .value("Intervall", selected.start), y: .value("Gleichzeitige Downloads", selected.clients))
+                    .foregroundStyle(Source.clients.color)
+                    .accessibilityHidden(true)
+                if let jcds = selected.jcds {
+                    PointMark(x: .value("Intervall", selected.start), y: .value("Gleichzeitige Downloads", jcds))
+                        .foregroundStyle(Source.jcds.color)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: usesDateLabels, peak: peak)
+        .chartXSelection(value: $selection)
+        .chartIntervalHover($selection)
+        .frame(height: 208)
+        .accessibilityLabel("Gleichzeitige Paketübertragungen an Clients und Downloads von JCDS")
+        .accessibilityHint("Wähle einen Zeitpunkt im Diagramm, um die Spitzen für dieses Intervall zu sehen.")
+    }
+
+    @ChartContentBuilder private func marks(for source: Source) -> some ChartContent {
+        ForEach(segments(for: source)) { segment in
+            ForEach(segment.values) { value in
+                if segment.values.count == 1 {
+                    PointMark(x: .value("Intervall", value.id), y: .value("Gleichzeitige Downloads", value.count))
+                        .foregroundStyle(source.color)
+                        .accessibilityLabel(source.rawValue)
+                } else {
+                    LineMark(x: .value("Intervall", value.id), y: .value("Gleichzeitige Downloads", value.count),
+                             series: .value("Serie", "\(source.rawValue) \(segment.id.timeIntervalSince1970)"))
+                        .foregroundStyle(source.color)
+                        .lineStyle(StrokeStyle(lineWidth: 2, dash: source == .jcds ? [6, 3] : []))
+                        .accessibilityLabel(source.rawValue)
+                }
+            }
+        }
+    }
+
+    private func segments(for source: Source) -> [Segment] {
+        var result: [Segment] = []
+        for point in activity.points {
+            guard let count = source.value(for: point) else { continue }
+            let sample = Measurement(id: point.start, count: count)
+            if let previous = result.last?.values.last,
+               sample.id.timeIntervalSince(previous.id) == intervalSeconds {
+                result[result.count - 1].values.append(sample)
+            } else {
+                result.append(Segment(id: sample.id, values: [sample]))
+            }
+        }
+        return result
+    }
+
+    private func legend(_ source: Source) -> some View {
+        Label(source.rawValue, systemImage: source.symbol).foregroundStyle(source.color)
+    }
+}
+
+private struct LiveDownloadSummary: View {
+    let clients: Int?
+    let jcds: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Laufende Downloads").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: 14) {
+                SummaryValue(title: "An Clients", value: clients?.formatted() ?? "—", detail: "Paketübertragungen")
+                SummaryValue(title: "Von JCDS", value: jcds?.formatted() ?? "—", detail: "Abrufe vom Ursprung")
+            }
+        }
+    }
+}
+
+private struct CachePressureExplanation: View {
+    let pressure: CachePressure
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Cache-Druck").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Label("\(pressure.percent) % · \(pressure.explanation)", systemImage: "internaldrive")
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+                row("100 %", "Anfragen wegen Platzmangel abgelehnt")
+                row("80 %", "Inhalte innerhalb eines Tages nach Aufnahme verdrängt")
+                row("60 %", "Inhalte innerhalb von sieben Tagen verdrängt")
+                row("40 %", "Inhalte innerhalb von 30 Tagen verdrängt")
+                row("20 %", "Ältere Inhalte verdrängt")
+                row("0 %", "Keine der genannten Bedingungen")
+            }
+            HStack {
+                Link("Apple-Dokumentation", destination: URL(string: "https://support.apple.com/de-ch/guide/deployment/dep0504346e1/web")!)
+                Spacer()
+                Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 505)
+    }
+
+    private func row(_ percent: String, _ text: String) -> some View {
+        GridRow {
+            Text(percent).monospacedDigit().gridColumnAlignment(.trailing)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct ObservationMeasurements: View {
+    enum Group: String, CaseIterable, Identifiable {
+        case network = "Netzwerk", packages = "Pakete", fills = "Fills und Speicher"
+        var id: Self { self }
+    }
+
+    let snapshot: ObservationSnapshot
+    let model: LiveMeasurements
+    let latest: MetricSample
+    let range: ObservationRange
+    @State private var group = Group.network
+    @State private var viewportHeight: CGFloat = 0
+
+    private var networkChartHeight: CGFloat {
+        min(600, 185 + max(0, viewportHeight - 500) * 0.75)
+    }
+
+    var body: some View {
+        if group == .packages {
+            VStack(alignment: .leading, spacing: 17) {
+                heading
+                PackageTelemetry(snapshot: snapshot, team: model.team) {
+                    await model.refreshObservations(range)
+                }
+            }
+            .monitorPadding()
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 17) {
+                    heading
+                    if group == .network {
+                        NetworkTelemetry(snapshot: snapshot, chartHeight: networkChartHeight)
+                    } else {
+                        let hours = Int((snapshot.interval.duration / 3_600).rounded())
+                        MeasurementsPanel(model: model, sample: latest, range: TimeRange(hours: hours))
+                    }
+                }
+                .monitorPadding()
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+        }
+    }
+
+    @ViewBuilder private var heading: some View {
+        MonitorHeading(title: "Cache-Messwerte", state: model.state, updated: snapshot.interval.end)
+        if model.state.showsCachedSamples { StaleDataNotice() }
+        Picker("Messwertgruppe", selection: $group) {
+            ForEach(Group.allCases) { choice in Text(choice.rawValue).tag(choice) }
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+    }
+}
+
+private struct NetworkTelemetry: View {
+    let snapshot: ObservationSnapshot
+    let chartHeight: CGFloat
+    @State private var interfaceID = "en0"
+
+    var body: some View {
+        let link = snapshot.links.first { $0.id == interfaceID } ?? snapshot.links.first
+        let samples = snapshot.linkSamples[link?.id ?? "", default: []]
+        let incidents = snapshot.incidents.filter { $0.interface == link?.id }
+        HStack {
+            Text("Netzwerkauslastung").font(.headline).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Picker("Netzwerkschnittstelle", selection: Binding(get: { link?.id ?? "" }, set: { interfaceID = $0 })) {
+                ForEach(snapshot.links) { link in Text(link.name).tag(link.id) }
+            }.labelsHidden().fixedSize()
+        }
+        if let capacity = link?.megabitsPerSecond {
+            let samplePeak = samples.compactMap(\.utilization).max() ?? 0
+            let incidentPeak = incidents.map { $0.peak / $0.capacity }.max() ?? 0
+            let percent = max(samplePeak, incidentPeak)
+            HStack(alignment: .top, spacing: 20) {
+                SummaryValue(title: "Ausgehandelter Link", value: capacity.formatted() + " Mbit/s", detail: "Je Richtung")
+                SummaryValue(title: "Spitze", value: percent.formatted(.percent.precision(.fractionLength(0))), detail: "Empfang oder Versand")
+                SummaryValue(title: "Hohe Auslastung", value: incidents.count.formatted(), detail: "Ereignisse im Zeitraum")
+            }
+        } else if link != nil {
+            Label("Linkrate unbekannt. Die Durchsatzmessung bleibt verfügbar.", systemImage: "info.circle")
+                .foregroundStyle(.secondary)
+        }
+        if samples.isEmpty {
+            Text("Für diesen Zeitraum liegen keine Netzwerkmessungen vor.").foregroundStyle(.secondary)
+        } else {
+            networkChart(samples: samples, capacity: link?.megabitsPerSecond)
+        }
+        HStack(spacing: 15) {
+            Label("Empfang", systemImage: "minus").foregroundStyle(.blue)
+            Label("Versand", systemImage: "ellipsis").foregroundStyle(.orange)
+            if link?.megabitsPerSecond != nil {
+                Label("Schwelle \(70) %", systemImage: "line.horizontal.3")
+                    .foregroundStyle(.secondary)
+            }
+        }.font(.caption)
+        Divider()
+        Text("Engpassereignisse").font(.headline).accessibilityAddTraits(.isHeader)
+        if incidents.isEmpty {
+            Text(link?.megabitsPerSecond == nil ? "Ohne Linkrate lässt sich die Auslastung nicht einstufen." :
+                "Im gewählten Zeitraum wurde kein anhaltender Engpass erfasst.").foregroundStyle(.secondary)
+        } else {
+            Table(incidents) {
+                TableColumn("Beginn") { incident in Text(incident.started, format: .observabilityDateTime) }
+                TableColumn("Richtung") { incident in Text(incident.direction.rawValue) }
+                TableColumn("Dauer") { incident in Text(incident.duration, format: .number.precision(.fractionLength(0))) + Text(" s") }
+                TableColumn("Spitze") { incident in
+                    Text("\(Int(incident.peak)) Mbit/s · \((incident.peak / incident.capacity).formatted(.percent.precision(.fractionLength(0))))")
+                }
+            }
+            .frame(height: 138)
+        }
+    }
+
+    private func networkChart(samples: [LinkSample], capacity: Double?) -> some View {
+        Chart {
+            ForEach(samples) { sample in
+                LineMark(x: .value("Zeit", sample.time), y: .value("Mbit/s", sample.receive),
+                         series: .value("Richtung", "Empfang"))
+                    .foregroundStyle(Color.blue)
+                LineMark(x: .value("Zeit", sample.time), y: .value("Mbit/s", sample.send),
+                         series: .value("Richtung", "Versand"))
+                    .foregroundStyle(Color.orange).lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 3]))
+            }
+            if let capacity {
+                RuleMark(y: .value("Schwelle", capacity * Double(70) / 100))
+                    .foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            }
+        }
+        .chartYAxis { AxisMarks(position: .leading) }
+        .chartYAxisLabel("Mbit/s")
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                AxisGridLine()
+                if snapshot.interval.duration > 86_400 {
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                } else {
+                    AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                }
+            }
+        }
+        .frame(height: chartHeight)
+        .accessibilityLabel("Empfang und Versand in Megabit pro Sekunde")
+    }
+}
+
+private struct PackageTelemetry: View {
+    let snapshot: ObservationSnapshot
+    let team: String
+    let didRemove: () async -> Void
+
+    @State private var query = ""
+    @State private var selection: PackageDemand?
+    @State private var sortOrder = [KeyPathComparator(\PackageDemand.requests, order: .reverse),
+                                    KeyPathComparator(\PackageDemand.name)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            HStack(alignment: .top, spacing: 20) {
+                SummaryValue(title: "Pakete im Cache", value: snapshot.cachedPackages.formatted(), detail: "Aktueller Bestand")
+                SummaryValue(title: "Cache-Grösse",
+                             value: snapshot.cachedPackageBytes?.formatted(.byteCount(style: .file)) ?? "—",
+                             detail: "Gesamtgrösse der gespeicherten Pakete")
+                SummaryValue(title: "Paketabrufe", value: snapshot.requests.formatted(), detail: "Im gewählten Zeitraum")
+            }
+            Divider()
+            HStack {
+                Text("Abrufe pro Paket").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                TextField("Paket suchen", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+            }
+            let rows = snapshot.packages.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+            if rows.isEmpty {
+                ContentUnavailableView.search(text: query).frame(maxWidth: .infinity, minHeight: 135, maxHeight: .infinity)
+            } else {
+                Table(rows.sorted(using: sortOrder), sortOrder: $sortOrder) {
+                    TableColumn("Paket", value: \.name) { row in
+                        Button { selection = row } label: {
+                            Text(row.name).lineLimit(1).truncationMode(.middle)
+                        }
+                        .buttonStyle(.link)
+                        .help(row.name)
+                    }
+                    TableColumn("Abrufe", value: \.requests) { row in Text(row.requests.formatted()).monospacedDigit() }
+                        .width(min: 56, ideal: 74, max: 88)
+                    TableColumn("Grösse") { row in
+                        Text(row.bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—")
+                    }
+                    .width(min: 72, ideal: 90, max: 104)
+                    TableColumn("Im Cache") { row in
+                        Label(row.cached ? "Ja" : "Nein",
+                              systemImage: row.cached ? "checkmark.circle" : "minus.circle")
+                    }.width(min: 64, ideal: 80, max: 96)
+                }
+                .frame(minHeight: 135, maxHeight: .infinity)
+            }
+        }
+        .sheet(item: $selection) { row in
+            CachedPackageSheet(row: row, team: team, didRemove: didRemove)
+        }
+    }
+}
+
+private struct CachedPackageSheet: View {
+    private enum State {
+        case loading, current(CachedPackageDetails?), unavailable, removed
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .loading: "Cache wird geprüft …"
+            case .current(.some): "Im Cache"
+            case .current(nil): "Nicht im Cache"
+            case .unavailable: "Cache-Status nicht verfügbar"
+            case .removed: "Aus Cache entfernt"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .loading: "clock"
+            case .current(.some): "checkmark.circle.fill"
+            case .current(nil), .removed: "archivebox"
+            case .unavailable: "exclamationmark.triangle"
+            }
+        }
+    }
+
+    let row: PackageDemand
+    let team: String
+    let didRemove: () async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var state = State.loading
+    @State private var confirming = false
+    @State private var removing = false
+    @State private var removalError: String?
+
+    private var details: CachedPackageDetails? {
+        guard case .current(let details) = state else { return nil }
+        return details
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(row.name).font(.title2.weight(.semibold)).textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                Label(state.title, systemImage: state.symbol)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+            Form {
+                Section("Paket") {
+                    if let size = details?.sizeBytes ?? row.bytes {
+                        LabeledContent("Dateigrösse") {
+                            Text(size, format: .byteCount(style: .file, includesActualByteCount: true))
+                        }
+                    }
+                    LabeledContent("Abrufe im Zeitraum", value: row.requests.formatted())
+                    LabeledContent("Quelle", value: "JCDS")
+                }
+                if let details {
+                    CachedPackageMetadata(details: details)
+                } else if case .unavailable = state {
+                    Button("Cache-Status erneut laden") { Task { await loadDetails() } }
+                }
+            }
+            .formStyle(.grouped)
+            Divider()
+            if let removalError {
+                Label(removalError, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+            }
+            HStack {
+                Button("Aus Cache entfernen …", role: .destructive) { confirming = true }
+                    .disabled(details == nil || removing)
+                if removing { ProgressView().controlSize(.small).accessibilityLabel("Paket wird entfernt") }
+                Spacer()
+                Button("Fertig") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+            .disabled(removing)
+        }
+        .frame(width: 510, height: details != nil ? 530 : 365)
+        .interactiveDismissDisabled(removing)
+        .task { await loadDetails() }
+        .alert("Paket aus Cache entfernen?", isPresented: $confirming, presenting: details) { details in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Entfernen", role: .destructive) { remove(details.identity) }
+        } message: { _ in
+            Text("Die lokale Kopie von «\(row.name)» wird entfernt. Beim nächsten Abruf lädt der Cache das Paket erneut von JCDS.")
+        }
+    }
+
+    private func loadDetails() async {
+        state = .loading
+        do {
+            state = .current(try await StatusClient.readCachedPackage(row.name, team: team))
+        } catch {
+            state = .unavailable
+        }
+    }
+
+    private func remove(_ identity: CachedPackageIdentity) {
+        removing = true
+        removalError = nil
+        Task {
+            defer { removing = false }
+            do {
+                try await CachedPackageClient.requestRemoval(identity, team: team)
+                state = .removed
+                await didRemove()
+            } catch CachedPackageError.cancelled {
+                return
+            } catch CachedPackageError.changed {
+                await loadDetails()
+                removalError = CachedPackageError.changed.localizedDescription
+                await didRemove()
+            } catch let error as CachedPackageError {
+                removalError = error.localizedDescription
+            } catch {
+                removalError = CachedPackageError.unavailable.localizedDescription
+            }
+        }
+    }
+}
+
+private struct CachedPackageMetadata: View {
+    let details: CachedPackageDetails
+
+    var body: some View {
+        Section("Cache-Metadaten") {
+            if let publishedAt = details.publishedAt {
+                LabeledContent("Gespeichert am") { Text(publishedAt, format: .dateTime.day().month().year().hour().minute()) }
+            }
+            LabeledContent("Letzter Zugriff") {
+                Text(details.lastAccessAt, format: .dateTime.day().month().year().hour().minute())
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("SHA3-512")
+                    Spacer()
+                    Button("Prüfsumme kopieren", systemImage: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(details.sha3, forType: .string)
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Vollständige SHA3-512-Prüfsumme kopieren")
+                }
+                Text(verbatim: details.sha3.prefix(64) + "\n" + details.sha3.dropFirst(64))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(verbatim: details.sha3))
+            }
+        }
+    }
+}
+
+extension FormatStyle where Self == Date.FormatStyle {
+    static var observabilityDateTime: Date.FormatStyle {
+        .dateTime.day().month(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+    }
+}
+
+extension View {
+    func monitorPadding() -> some View {
+        padding(24).frame(maxWidth: 1_040).frame(maxWidth: .infinity, alignment: .top)
+    }
+}

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "codex/**"]
   pull_request:
 
 permissions:
@@ -10,25 +10,24 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: xcode-27
+    defaults:
+      run:
+        working-directory: native
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Format check
-        run: test -z "$(gofmt -l .)"
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test -race -coverprofile=coverage.out ./...
-
-      - name: Build
-        run: go build ./cmd/cache-helper
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Test Swift package
+        run: swift test
+      - name: Test package delivery and Jamf fixtures
+        run: python3 scripts/fixture-smoke.py "$(swift build --show-bin-path)"
+      - name: Test HTTPS package service
+        run: python3 scripts/fixture-smoke.py --tls "$(swift build --show-bin-path)"
+      - name: Build macOS app
+        run: >-
+          xcodebuild -project JCDSCachePlatform.xcodeproj -scheme PlatformAdmin
+          -configuration Release -destination 'platform=macOS,arch=arm64'
+          -derivedDataPath .build/ci-app CODE_SIGNING_ALLOWED=NO build

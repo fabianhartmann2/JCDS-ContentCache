@@ -1,0 +1,120 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 60;
+	objects = {
+		1C00000000000000000000B4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1C00000000000000000000B5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000B4; };
+		1C00000000000000000000B6 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (1C00000000000000000000B5,); runOnlyForDeploymentPostprocessing = 0; };
+		1C00000000000000000000B2 /* EventBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000B3; };
+		1C00000000000000000000B3 /* EventBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowser.swift; sourceTree = "<group>"; };
+		1C00000000000000000000B0 /* ObservabilityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000B1; };
+		1C00000000000000000000B1 /* ObservabilityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObservabilityViews.swift; sourceTree = "<group>"; };
+		1C0000000000000000000001 /* PlatformAdmin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000002; };
+		1C0000000000000000000002 /* PlatformAdmin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformAdmin.swift; sourceTree = "<group>"; };
+		1C0000000000000000000025 /* BackgroundServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000026; };
+		1C0000000000000000000026 /* BackgroundServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundServices.swift; sourceTree = "<group>"; };
+		1C00000000000000000000A0 /* LiveMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A1; };
+		1C00000000000000000000A1 /* LiveMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMeasurements.swift; sourceTree = "<group>"; };
+		1C00000000000000000000A2 /* MonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A3; };
+		1C00000000000000000000A3 /* MonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorView.swift; sourceTree = "<group>"; };
+		1C00000000000000000000A4 /* AdminPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A5; };
+		1C00000000000000000000A5 /* AdminPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminPreferences.swift; sourceTree = "<group>"; };
+		1C00000000000000000000A6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A7; };
+		1C00000000000000000000A7 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1C0000000000000000000003 /* JCDS Cacher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "JCDS Cacher.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		1C0000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		1C0000000000000000000005 /* PlatformAdmin.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlatformAdmin.entitlements; sourceTree = "<group>"; };
+		1C0000000000000000000006 /* PlatformAdminDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlatformAdminDebug.entitlements; sourceTree = "<group>"; };
+		1C0000000000000000000007 /* PlatformIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1C0000000000000000000014; };
+		1C0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (1C00000000000000000000B0, 1C00000000000000000000B2, 1C00000000000000000000A0, 1C00000000000000000000A2, 1C00000000000000000000A4,
+			1C00000000000000000000A6, 1C0000000000000000000001, 1C0000000000000000000025,); runOnlyForDeploymentPostprocessing = 0; };
+		1C0000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (1C0000000000000000000007,); runOnlyForDeploymentPostprocessing = 0; };
+		1C0000000000000000000010 /* Root */ = {isa = PBXGroup; children = (1C0000000000000000000011, 1C0000000000000000000012,); sourceTree = "<group>"; };
+		1C0000000000000000000011 /* Admin */ = {
+			isa = PBXGroup;
+			children = (1C00000000000000000000B4, 1C00000000000000000000B1, 1C00000000000000000000B3, 1C00000000000000000000A1, 1C00000000000000000000A3, 1C00000000000000000000A5,
+				1C00000000000000000000A7, 1C0000000000000000000002, 1C0000000000000000000026, 1C0000000000000000000004, 1C0000000000000000000005, 1C0000000000000000000006,);
+			path = Admin;
+			sourceTree = "<group>";
+		};
+		1C0000000000000000000012 /* Products */ = {isa = PBXGroup; children = (1C0000000000000000000003,); name = Products; sourceTree = "<group>"; };
+		1C0000000000000000000013 /* Local package */ = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
+		1C0000000000000000000014 /* PlatformIPC */ = {isa = XCSwiftPackageProductDependency; package = 1C0000000000000000000013; productName = PlatformIPC; };
+		1C0000000000000000000015 /* PlatformAdmin */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1C0000000000000000000017;
+			buildPhases = (1C0000000000000000000008, 1C0000000000000000000009, 1C00000000000000000000B6,);
+			buildRules = ();
+			dependencies = ();
+			name = PlatformAdmin;
+			packageProductDependencies = (1C0000000000000000000014,);
+			productName = PlatformAdmin;
+			productReference = 1C0000000000000000000003;
+			productType = "com.apple.product-type.application";
+		};
+		1C0000000000000000000016 /* Project */ = {
+			isa = PBXProject;
+			buildConfigurationList = 1C0000000000000000000018;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = 1C0000000000000000000010;
+			packageReferences = (1C0000000000000000000013,);
+			productRefGroup = 1C0000000000000000000012;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (1C0000000000000000000015,);
+		};
+		1C0000000000000000000017 /* Target configurations */ = {isa = XCConfigurationList; buildConfigurations = (1C0000000000000000000021, 1C0000000000000000000022,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		1C0000000000000000000018 /* Project configurations */ = {isa = XCConfigurationList; buildConfigurations = (1C0000000000000000000023, 1C0000000000000000000024,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		1C0000000000000000000021 /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Admin/PlatformAdminDebug.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Admin/Info.plist;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = ch.appfruit.JCDSCacher;
+				PRODUCT_NAME = "JCDS Cacher";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			};
+			name = Debug;
+		};
+		1C0000000000000000000022 /* Target Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Admin/PlatformAdmin.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Admin/Info.plist;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = ch.appfruit.JCDSCacher;
+				PRODUCT_NAME = "JCDS Cacher";
+			};
+			name = Release;
+		};
+		1C0000000000000000000023 /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; ARCHS = arm64; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 6.0; };
+			name = Debug;
+		};
+		1C0000000000000000000024 /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; ARCHS = arm64; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; };
+			name = Release;
+		};
+	};
+	rootObject = 1C0000000000000000000016;
+}
