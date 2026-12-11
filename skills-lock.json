@@ -1,0 +1,131 @@
+{
+  "skills": {
+    "appkit-interop": {
+      "commit": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "computedHash": "9fb0dbb63d93078e77919fe7b381872a5f46642bd562de3be9c1db2e5dba07bb",
+      "installMode": "copy",
+      "ref": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "skillPath": "plugins/build-macos-apps/skills/appkit-interop/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    },
+    "build-run-debug": {
+      "commit": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "computedHash": "b0916ed707228bfa66657c590f5106068b818c7cead664f37dc864df8e0d7b87",
+      "installMode": "copy",
+      "ref": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "skillPath": "plugins/build-macos-apps/skills/build-run-debug/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    },
+    "changelog-keeper": {
+      "commit": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "computedHash": "ccd2e7e532b66bada5b76f5903d1a048a3f0fbaa81fc4ff52e2dd1937e2685bc",
+      "installMode": "copy",
+      "ref": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "skillPath": "changelog-keeper/SKILL.md",
+      "source": "JayRHa/agent-skills",
+      "sourceType": "github"
+    },
+    "docs": {
+      "commit": "d4b8adcb315d931b92fd5ecbfeff6537d40662c9",
+      "computedHash": "850c1cf58a1df1b10f9584e609a3dfa7f9390cfa1db17bd80fa2fc538058d16b",
+      "installMode": "copy",
+      "ref": "d4b8adcb315d931b92fd5ecbfeff6537d40662c9",
+      "skillPath": "skills/authoring/docs/SKILL.md",
+      "source": "mthines/agent-skills",
+      "sourceType": "github"
+    },
+    "documentation-writer": {
+      "commit": "661f6a79af554bc8dde726805b757a35b3a6224a",
+      "computedHash": "b2de0a266264b7a994d9bf1b771d3b35ab3780d16ccd658ffceb2936d3df1db6",
+      "installMode": "copy",
+      "ref": "661f6a79af554bc8dde726805b757a35b3a6224a",
+      "skillPath": "skills/documentation-writer/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "liquid-glass": {
+      "commit": "2b590a1e6417e58244bd32de32e5dc13aacd2cf4",
+      "computedHash": "a873d5e91e6ccf414990c979f7c7db782ee4286c06e2ac0fcc2c0d7d946b7d34",
+      "installMode": "copy",
+      "ref": "2b590a1e6417e58244bd32de32e5dc13aacd2cf4",
+      "skillPath": "plugins/apple-agent-kit/skills/liquid-glass/SKILL.md",
+      "source": "schovi/apple-agent-kit",
+      "sourceType": "github"
+    },
+    "macos-app-design": {
+      "commit": "2b590a1e6417e58244bd32de32e5dc13aacd2cf4",
+      "computedHash": "c4e1045f28b0e03a5f91e2ada822899fcd30dd920ae6377f0513213d8ccaff28",
+      "installMode": "copy",
+      "ref": "2b590a1e6417e58244bd32de32e5dc13aacd2cf4",
+      "skillPath": "plugins/apple-agent-kit/skills/macos-app-design/SKILL.md",
+      "source": "schovi/apple-agent-kit",
+      "sourceType": "github"
+    },
+    "macos-hig-review": {
+      "commit": "9e43fc873e70075689c9c84fb8c6486958c55eda",
+      "computedHash": "220e35a3f113f17daef90d9b8c599299ae6b8781879cbf6682d10ef7e1474567",
+      "installMode": "copy",
+      "ref": "9e43fc873e70075689c9c84fb8c6486958c55eda",
+      "skillPath": "codex/skills/macos-hig-review/SKILL.md",
+      "source": "Spacebody/apple-developer-skills",
+      "sourceType": "github"
+    },
+    "readme-generator": {
+      "commit": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "computedHash": "80d6111ec43d22beabe7458d3c9045378749ad2bfb26dc4793d1ea82501937f3",
+      "installMode": "copy",
+      "ref": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "skillPath": "readme-generator/SKILL.md",
+      "source": "JayRHa/agent-skills",
+      "sourceType": "github"
+    },
+    "release-notes-writer": {
+      "commit": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "computedHash": "2884ac3391e3b18d81c911b3a4f0cc84f843fa73f4027bfe37862d34eb814f58",
+      "installMode": "copy",
+      "ref": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "skillPath": "release-notes-writer/SKILL.md",
+      "source": "JayRHa/agent-skills",
+      "sourceType": "github"
+    },
+    "swiftui-patterns": {
+      "commit": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "computedHash": "614038aef272a694afa925e06e0ae254b146a0fdae0fea9a7f039f6dc17b3f8a",
+      "installMode": "copy",
+      "ref": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "skillPath": "plugins/build-macos-apps/skills/swiftui-patterns/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    },
+    "swiftui-pro": {
+      "commit": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "computedHash": "5ae476da16f2b0af60385b856cdcb121a4f4675ddc06c27e81259f12e987aeb1",
+      "installMode": "copy",
+      "ref": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "skillPath": "swiftui-pro/SKILL.md",
+      "source": "twostraws/SwiftUI-Agent-Skill",
+      "sourceType": "github"
+    },
+    "technical-writer": {
+      "commit": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "computedHash": "3889811857fdbc7669ca676a6b3f603d46feb96f583b634a85cf52bd69a0ad2d",
+      "installMode": "copy",
+      "ref": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "skillPath": "technical-writer/SKILL.md",
+      "source": "JayRHa/agent-skills",
+      "sourceType": "github"
+    },
+    "window-management": {
+      "commit": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "computedHash": "68b6266074311f53f26c7546f390be6bd1241981ce7f22bfcc1b4308a23f702b",
+      "installMode": "copy",
+      "ref": "31d70cc1dabdeb08f4e12e9b2209de4d262e7f96",
+      "skillPath": "plugins/build-macos-apps/skills/window-management/SKILL.md",
+      "source": "openai/plugins",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
