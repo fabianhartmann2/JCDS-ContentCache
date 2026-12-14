@@ -8,7 +8,7 @@ Set up one test cache Mac, then download the same Jamf Cloud Distribution Servic
 ## Before you begin
 
 - Use an Apple Silicon Mac running macOS 26 or later. You need local administrator rights for installation and local settings. For a managed installation, you need rights to scope policies and configuration profiles in Jamf Pro.
-- Obtain a signed, notarized **JCDS Asset Cache** PKG from your administrator, or [build one with Developer ID signing](https://github.com/fabianhartmann2/JCDS-ContentCache/blob/main/native/README.md#signed-installer). GitHub currently has no public installer asset.
+- Download the signed, notarized **JCDS Asset Cache** test PKG from **Assets** under [GitHub Releases](https://github.com/fabianhartmann2/JCDS-ContentCache/releases), get an approved copy from your administrator, or [build with Developer ID signing](https://github.com/fabianhartmann2/JCDS-ContentCache/blob/main/native/README.md#signed-installer).
 - Create a DNS record for the cache Mac. Allow your test client to reach TCP port 8443 and the cache Mac to reach Jamf Pro and the permitted JCDS hosts over HTTPS. Arrange for your CA to issue a server certificate and for the cache Mac and test client to trust its root. [Network requirements](../understand/security.md#network-and-firewall)
 - Choose a small, approved package present in JCDS and absent from this cache. Use the exact case-sensitive JCDS filename, including `.pkg`. The package display name in Jamf Pro may differ. On the cache volume, allow the package size in addition to the default 30 GB free-space reserve. [Supported filenames](../reference/http-cli.md#package-requests)
 
@@ -55,4 +55,4 @@ If the first GET reports `LOCAL` or `INFLIGHT`, choose another untouched package
 
 ## 4. Move to a managed pilot
 
-In Jamf Pro, add the cache as an HTTPS distribution point, set the cloud distribution point as its failover, and assign the local distribution point to a pilot network segment. Verify delivery through a package policy before expanding the segment. [Configure Jamf Pro client routing](../deploy/jamf.md#route-client-package-requests)
+In Jamf Pro, add the cache as an HTTPS distribution point, set the cloud distribution point as its failover, and assign the local distribution point to a pilot network segment. Verify delivery through a package policy before expanding the segment. [Configure Jamf Pro client routing](../deploy/jamf.md#route-client-package-requests) · [Check distribution points in the app](../deploy/jamf.md#inspect-distribution-points-in-the-app)

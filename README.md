@@ -8,7 +8,7 @@
 
 [![CI on main](https://github.com/fabianhartmann2/JCDS-ContentCache/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fabianhartmann2/JCDS-ContentCache/actions/workflows/ci.yml)
 
-Get a signed, notarized **JCDS Asset Cache** installer from your administrator or build it from source. GitHub currently has no published installer asset. [System requirements](website/src/content/docs/start/getting-started.md#before-you-begin) · [Build the installer](native/README.md#signed-installer)
+Get the signed, notarized **JCDS Asset Cache** test installer under **Assets** in [GitHub Releases](https://github.com/fabianhartmann2/JCDS-ContentCache/releases), or get an approved copy from your administrator. [System requirements](website/src/content/docs/start/getting-started.md#before-you-begin) · [Build the installer](native/README.md#signed-installer)
 
 ## Why JCDS Asset Cache?
 

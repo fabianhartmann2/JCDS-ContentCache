@@ -114,7 +114,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Start here', items: ['start/getting-started'] },
         { label: 'Deploy', items: ['deploy/jamf', 'deploy/tls'] },
-        { label: 'Operate', items: ['operate/cache', 'operate/monitoring', 'operate/troubleshooting'] },
+        { label: 'Operate', items: ['operate/cache', 'operate/monitoring', 'operate/troubleshooting', 'operate/uninstall'] },
         { label: 'Reference', items: ['reference/configuration', 'reference/http-cli'] },
         { label: 'Understand and contribute', items: [
           'understand/architecture',

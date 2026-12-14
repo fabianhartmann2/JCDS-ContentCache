@@ -5,6 +5,7 @@ The [documentation website](https://fabianhartmann2.github.io/JCDS-ContentCache/
 - [Verify your first cache hit](../website/src/content/docs/start/getting-started.md)
 - [Deploy with Jamf Pro](../website/src/content/docs/deploy/jamf.md)
 - [Operate the cache](../website/src/content/docs/operate/cache.md)
+- [Retire and uninstall a cache](../website/src/content/docs/operate/uninstall.md)
 - [Monitoring and logging](../website/src/content/docs/operate/monitoring.md)
 - [Troubleshooting](../website/src/content/docs/operate/troubleshooting.md)
 - [Configuration and MDM reference](../website/src/content/docs/reference/configuration.mdx)

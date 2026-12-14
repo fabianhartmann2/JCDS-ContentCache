@@ -49,4 +49,4 @@ Confirm **Aktiver Hostname**, **Identität**, and **Gültig bis** in the TLS pan
 
 ![TLS settings with the active certificate and CSR controls](../../../assets/settings.png)
 
-[Client download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
+[Client download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit) · [Revoke a retired server certificate](../operate/uninstall.md#3-revoke-the-retired-server-certificate)

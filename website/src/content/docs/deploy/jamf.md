@@ -32,6 +32,16 @@ In Jamf Pro, a network segment determines which local distribution point clients
 2. Set the starting and ending IP addresses to cover the intended pilot clients. In the distribution point field, select **JCDS Asset Cache – Pilot** and save.
 3. Create or edit a regular policy under **Computers → Policies** and add a test package from JCDS to its **Packages** payload. Use **Install** or **Cache** and keep the policy's default distribution point selection so Jamf can choose based on the client's network segment. Scope the test policy to the pilot client. An explicit distribution point in the policy overrides the segment's default. Changing an existing segment's distribution point can affect other policies that use the default. [Add a Jamf network segment](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Adding_a_Network_Segment) · [Deploy a package using a policy](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Deploying_a_Package_Using_a_Policy)
 
+### Inspect distribution points in the app
+
+In 0.5.34 RC1, the Jamf settings pane can check the cache's distribution-point records. [Download the 0.5.34 RC1 installer](https://github.com/fabianhartmann2/JCDS-ContentCache/releases/tag/v0.5.34-rc.1-installer)
+
+1. Add **Read Distribution Points** and **Read Network Segments** to the role for the API client already configured on the cache Mac. Keep its package-download privilege. The inspection uses read-only requests. [Distribution points API](https://developer.jamf.com/jamf-pro/reference/get_v1-distribution-points) · [Classic API privileges](https://developer.jamf.com/jamf-pro/docs/classic-api-minimum-required-privileges-and-endpoint-mapping)
+2. On the cache Mac, open **Settings → Jamf → File Share Distribution Points** and click **Check entries (Einträge prüfen)**. The app lists matches for the configured hostname and DNS Subject Alternative Names (SANs). Open each match to see its own network segments, IP ranges, and failover details.
+3. If multiple records use the same hostname, compare their Jamf record IDs and inspect each record's own network segments. If **HTTPS port differs (HTTPS-Port weicht ab)** appears, compare the port in Jamf Pro with the cache's HTTPS port. For direct client access, set both to the same port. If a reverse proxy listens on a different port, verify the published endpoint from a client. If segment assignments are unavailable, check the role or verify the assignment in Jamf Pro.
+
+The app checks the configuration recorded in Jamf Pro. If a later check fails, the app can show the last successful result and its timestamp. Run a package policy from a client to verify delivery and cloud fallback. [Retire a distribution point and cache](../operate/uninstall.md#1-record-the-configuration-and-move-clients)
+
 ### Test policy delivery and fallback
 
 1. Verify the package URL from the pilot client with a trusted HTTPS request. The path must be `/Packages/<filename>.pkg` or `/packages/<filename>.pkg`, with no share name before it. [Verify a cold request and a local hit](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
