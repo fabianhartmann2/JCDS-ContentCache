@@ -72,6 +72,15 @@
       "source": "Spacebody/apple-developer-skills",
       "sourceType": "github"
     },
+    "magic-ui": {
+      "commit": "56da040f33c58a697d7c39bff9ea1d5eb50646d3",
+      "computedHash": "46972283aa9bf956c8465f5a080fab880179adac71ce442de898d6da4604e893",
+      "installMode": "copy",
+      "ref": "56da040f33c58a697d7c39bff9ea1d5eb50646d3",
+      "skillPath": "skills/magic-ui/SKILL.md",
+      "source": "magicuidesign/magicui",
+      "sourceType": "github"
+    },
     "readme-generator": {
       "commit": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
       "computedHash": "80d6111ec43d22beabe7458d3c9045378749ad2bfb26dc4793d1ea82501937f3",
