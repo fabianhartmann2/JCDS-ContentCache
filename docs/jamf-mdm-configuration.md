@@ -9,7 +9,9 @@ This guide moved to the [JCDS Asset Cache documentation site](https://fabianhart
 <a id="feste-pfade-und-hintergrunddienste"></a>
 
 - [Configuration keys and defaults](../website/src/content/docs/reference/configuration.mdx)
-- [Download the settings plist](../website/src/examples/cache-settings.plist) or [complete pilot profile](../website/src/examples/jcds-cacher-pilot.mobileconfig)
+- [Background services profile](../website/src/examples/jcds-asset-cache-background-services.mobileconfig) for macOS approval
+- [App settings profile](../website/src/examples/jcds-asset-cache-settings.mobileconfig) for the cache's managed preferences
+- [Settings plist](../website/src/examples/cache-settings.plist) as an alternative import format for app settings
 
 <a id="tls-zertifikat"></a>
 <a id="ein-zertifikat-aus-dem-csr-verteilen"></a>

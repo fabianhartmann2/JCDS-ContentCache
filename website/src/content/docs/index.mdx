@@ -30,7 +30,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 ## How delivery works
 
-1. A managed Mac requests a package from JCDS Asset Cache over the local network.
+1. A managed Mac on a network segment assigned to the cache requests a package from JCDS Asset Cache.
 2. JCDS Asset Cache serves a local copy when one is available. If the package is missing, it downloads it from Jamf Cloud Distribution Service.
 3. JCDS Asset Cache verifies and stores the download so other Macs can reuse it.
 
@@ -41,7 +41,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 <div className="home-cards">
 <CardGrid>
   <LinkCard title="Verify your first cache hit" href="./start/getting-started/" description="Configure the cache Mac, then compare a cold JCDS request with a local hit." />
-  <LinkCard title="Deploy with Jamf Pro" href="./deploy/jamf/" description="Scope the installer and profiles, check pilot traffic, and prepare a rollback." />
+  <LinkCard title="Deploy with Jamf Pro" href="./deploy/jamf/" description="Deploy the installer and profiles, route pilot clients to the cache, and test cloud failover." />
   <LinkCard title="Issue or renew a certificate" href="./deploy/tls/" description="Create a CSR, install the signed chain, and verify trusted HTTPS." />
 </CardGrid>
 </div>

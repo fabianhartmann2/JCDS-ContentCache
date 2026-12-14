@@ -1,10 +1,12 @@
 import type { GetStaticPaths } from 'astro';
 import settings from '../../examples/cache-settings.plist?raw';
-import profile from '../../examples/jcds-cacher-pilot.mobileconfig?raw';
+import backgroundProfile from '../../examples/jcds-asset-cache-background-services.mobileconfig?raw';
+import settingsProfile from '../../examples/jcds-asset-cache-settings.mobileconfig?raw';
 
 const examples = [
   { filename: 'cache-settings.plist', xml: settings },
-  { filename: 'jcds-cacher-pilot.mobileconfig', xml: profile },
+  { filename: 'jcds-asset-cache-background-services.mobileconfig', xml: backgroundProfile },
+  { filename: 'jcds-asset-cache-settings.mobileconfig', xml: settingsProfile },
 ];
 
 export const getStaticPaths = (() =>

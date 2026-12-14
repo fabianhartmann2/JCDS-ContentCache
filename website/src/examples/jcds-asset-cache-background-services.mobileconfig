@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadIdentifier</key>
+	<string>org.example.jcds-asset-cache.background-services</string>
+	<key>PayloadUUID</key>
+	<string>0BD2BC45-7644-4B52-91BD-756565610A29</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadDisplayName</key>
+	<string>JCDS Asset Cache background services</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadOrganization</key>
+	<string>Example Organization</string>
+	<key>PayloadDescription</key>
+	<string>Approves the installed background services on the cache Mac.</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.servicemanagement</string>
+			<key>PayloadIdentifier</key>
+			<string>org.example.jcds-asset-cache.background-services.payload</string>
+			<key>PayloadUUID</key>
+			<string>0880AA67-3ADA-49AD-9992-90042444F8E4</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>JCDS Asset Cache background services</string>
+			<key>Rules</key>
+			<array>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.gateway</string>
+				</dict>
+				<dict>
+					<key>RuleType</key>
+					<string>Label</string>
+					<key>RuleValue</key>
+					<string>ch.appfruit.jcds-cache.platform.helper</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

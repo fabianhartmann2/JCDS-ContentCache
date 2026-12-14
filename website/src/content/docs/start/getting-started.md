@@ -55,4 +55,4 @@ If the first GET reports `LOCAL` or `INFLIGHT`, choose another untouched package
 
 ## 4. Move to a managed pilot
 
-Keep JCDS as the upstream. Test the desired package-routing workflow on a limited set of managed clients before expanding it. Installing the cache server does not automatically route client downloads to it. [Jamf deployment and client routing](../deploy/jamf.md)
+In Jamf Pro, add the cache as an HTTPS distribution point, set the cloud distribution point as its failover, and assign the local distribution point to a pilot network segment. Verify delivery through a package policy before expanding the segment. [Configure Jamf Pro client routing](../deploy/jamf.md#route-client-package-requests)

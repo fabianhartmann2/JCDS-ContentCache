@@ -36,7 +36,7 @@ JCDS Asset Cache serves a local copy when available. On a cache miss, it downloa
 
 1. Configure a read-only Jamf Pro API client, a DNS name for the cache, and a server certificate trusted by clients.
 2. Verify a cold HTTPS package request and a subsequent local hit from another Mac. [First-cache tutorial](website/src/content/docs/start/getting-started.md)
-3. Pilot client routing separately. Installing the cache server leaves existing Jamf package policies pointing at their configured distribution source. [Managed deployment](website/src/content/docs/deploy/jamf.md#route-client-package-requests)
+3. Assign the cache to a pilot network segment in Jamf Pro and verify that package policies can fall back to the cloud. [Managed deployment](website/src/content/docs/deploy/jamf.md#route-client-package-requests)
 
 JCDS Asset Cache serves packages over HTTPS without per-client authentication. Limit access to the intended client network. [Network and trust requirements](website/src/content/docs/understand/security.md)
 

@@ -5,37 +5,47 @@ description: "Find managed preference keys, types, defaults, and ready-to-downlo
 
 import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
 import cacheSettings from '../../../examples/cache-settings.plist?raw';
-import pilotProfile from '../../../examples/jcds-cacher-pilot.mobileconfig?raw';
+import backgroundProfile from '../../../examples/jcds-asset-cache-background-services.mobileconfig?raw';
+import settingsProfile from '../../../examples/jcds-asset-cache-settings.mobileconfig?raw';
 
 The cache services read typed settings from `ch.appfruit.JCDSAssetCache`. This is also the installer receipt ID. The app bundle ID is `ch.appfruit.JCDSCacher`.
 
 ## Deploy a configuration profile
 
-Choose one of the two examples for your initial settings payload.
+For a managed deployment, upload both computer-level profiles under **Computers → Configuration Profiles → Upload**. Scope both to the cache Mac. Client Macs find the cache through their Jamf Pro network segment and package policy. When using a private CA, deploy its trust separately to the devices that need it. [Client routing](../deploy/jamf.md#route-client-package-requests) · [Certificate trust](../deploy/tls.md#issue-or-renew-a-certificate)
 
-| File | Where to upload it | What it contains |
-| --- | --- | --- |
-| [Pilot profile](../../../examples/jcds-cacher-pilot.mobileconfig) | **Computers → Configuration Profiles → Upload** | Computer-level forced preferences and both Service Management rules. |
-| [Settings plist](../../../examples/cache-settings.plist) | **Computers → Configuration Profiles → New → Application & Custom Settings → Upload** | A dictionary of typed preferences. Enter `ch.appfruit.JCDSAssetCache` as the preference domain and choose the computer level. Configure the Service Management rules separately if you want MDM to approve the services. |
+| File | What the profile does |
+| --- | --- |
+| [Background services profile](../../../examples/jcds-asset-cache-background-services.mobileconfig) | Uses Apple's `com.apple.servicemanagement` payload to approve the two macOS background services registered by the PKG. This removes the need for a local administrator to approve them in System Settings. |
+| [App settings profile](../../../examples/jcds-asset-cache-settings.mobileconfig) | Enforces preferences under `ch.appfruit.JCDSAssetCache`, including the Jamf Pro URL, API client ID, and cache hostname. These settings tell the approved services which Jamf tenant to use and which hostname to serve. |
 
-In your copy, replace the example hostname, tenant URL, and client ID. Replace `Example.pkg` with the exact JCDS filename for your test. Both examples set `allowedPackageNames`, so only the named package is eligible. Remove that key and its array if your pilot should serve all eligible JCDS packages.
+A managed deployment needs both profiles to automate service approval and supply the cache configuration. Install the PKG to register the services. For a manual setup, approve the services and enter the settings on the cache Mac. [Manual setup](../start/getting-started.md#2-install-and-configure-the-cache-mac)
 
-Scope the profile to the cache Mac. Jamf may omit unknown keys or payloads when it imports an unsigned profile. Check the profile’s status in Jamf and confirm that the intended values show **Enforced by MDM (Von MDM erzwungen)** in the app. For a second independent upload of the example, use unique profile and payload identifiers and UUIDs. Jamf rejects a full upload with an existing profile UUID. [Jamf full profile upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Configuration_Profile_macOS) · [Jamf custom settings upload](https://learn.jamf.com/r/en-US/technical-articles/Deploying_Custom_Computer_Configuration_Profiles_Using_the_Application_and_Custom_Settings_Payload)
+To create the app settings profile directly in Jamf Pro, use the [settings plist](../../../examples/cache-settings.plist) under **Computers → Configuration Profiles → New → Application & Custom Settings → Upload**. Enter `ch.appfruit.JCDSAssetCache` as the preference domain and choose the computer level. Use either app settings example and deploy the background services profile alongside it. [Jamf custom settings upload](https://learn.jamf.com/r/en-US/technical-articles/Deploying_Custom_Computer_Configuration_Profiles_Using_the_Application_and_Custom_Settings_Payload)
 
-Provision the Jamf secret and certificate separately after customizing the example. Save the secret in the System Keychain through the app or manage it in an access-controlled profile. Scope a certificate chain issued from a CSR to the Mac that generated it. [Certificate workflow](../deploy/tls.md#issue-or-renew-a-certificate)
+In your app settings example, replace the hostname, tenant URL, and client ID. Replace `Example.pkg` with the exact JCDS filename for your test. Remove `allowedPackageNames` and its array if your pilot should serve all eligible JCDS packages.
+
+Jamf may omit unknown keys or payloads when it imports an unsigned profile. Check the installation status of both profiles in Jamf. In the app, confirm the background approvals under **Services (Dienste)** and look for **Enforced by MDM (Von MDM erzwungen)** on the managed settings. Give each independently uploaded copy unique profile and payload identifiers and UUIDs. If you are replacing the older combined profile, move its managed values to the new settings profile and retire the old profile during the same rollout. [Jamf full profile upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Configuration_Profile_macOS)
+
+Provision the Jamf secret and certificate with real values. Save the secret in the System Keychain through the app or manage it in an access-controlled profile. Scope a certificate chain issued from a CSR to the Mac that generated it. [Certificate workflow](../deploy/tls.md#issue-or-renew-a-certificate)
 
 ```bash
-plutil -lint website/src/examples/cache-settings.plist website/src/examples/jcds-cacher-pilot.mobileconfig
+plutil -lint website/src/examples/cache-settings.plist \
+  website/src/examples/jcds-asset-cache-background-services.mobileconfig \
+  website/src/examples/jcds-asset-cache-settings.mobileconfig
 ```
 
 ## Copy a profile example
 
 <Tabs>
+  <TabItem label="Background services">
+    <Code code={backgroundProfile} lang="xml" title="jcds-asset-cache-background-services.mobileconfig" />
+  </TabItem>
+  <TabItem label="App settings">
+    <Code code={settingsProfile} lang="xml" title="jcds-asset-cache-settings.mobileconfig" />
+  </TabItem>
   <TabItem label="Jamf settings plist">
     <Code code={cacheSettings} lang="xml" title="cache-settings.plist" />
-  </TabItem>
-  <TabItem label="Complete pilot profile">
-    <Code code={pilotProfile} lang="xml" title="jcds-cacher-pilot.mobileconfig" />
   </TabItem>
 </Tabs>
 
@@ -152,4 +162,4 @@ The webhook sends the same bytes as the HTTP metrics report. [Receiver authentic
 
 The fixed HTTPS paths are `/health`, `/ready`, `/metrics`, and `/health/metrics`. Metrics use JSON. The internal fill socket is `/Library/Application Support/ch.appfruit.jcds-cache.platform/cache-fill.sock`. The older fields `helperSocketPath`, `healthPath`, `readyPath`, `metricsPath`, and `metricsFormat` are not configurable.
 
-Use `com.apple.servicemanagement` with one `Rules` entry per service and `RuleType = Label`. The labels are `ch.appfruit.jcds-cache.platform.gateway` and `ch.appfruit.jcds-cache.platform.helper`. See the [complete profile](../../../examples/jcds-cacher-pilot.mobileconfig). [Apple Service Management payload](https://developer.apple.com/documentation/devicemanagement/servicemanagementmanagedloginitems)
+Use `com.apple.servicemanagement` with one `Rules` entry per service and `RuleType = Label`. The labels are `ch.appfruit.jcds-cache.platform.gateway` and `ch.appfruit.jcds-cache.platform.helper`. See the [background services profile](../../../examples/jcds-asset-cache-background-services.mobileconfig). [Apple Service Management payload](https://developer.apple.com/documentation/devicemanagement/servicemanagementmanagedloginitems)

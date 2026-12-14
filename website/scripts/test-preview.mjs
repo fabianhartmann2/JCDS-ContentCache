@@ -104,21 +104,48 @@ try {
   await page.getByRole('dialog').locator('a[href*="/deploy/tls/"]').first().click();
   await page.getByRole('heading', { level: 1, name: 'Issue or renew a certificate' }).waitFor();
 
+  await openSearch.click();
+  await search.fill('cloud failover');
+  await page.getByRole('dialog').locator('a[href*="/deploy/jamf/"]').first().click();
+  await page.getByRole('heading', { name: 'Assign the cache to a network segment' }).waitFor();
+  await page.getByRole('heading', { name: 'Test policy delivery and fallback' }).waitFor();
+  await accessibility(page, 'Jamf deployment and routing');
+
   await goto(page, '/reference/configuration/');
   const section = page.getByRole('tabpanel').filter({ visible: true });
-  await page.getByRole('tab', { name: 'Complete pilot profile' }).click();
-  assert.match(await section.innerText(), /com\.apple\.servicemanagement/);
-  await section.getByRole('button', { name: /copy/i }).click();
-  const expectedProfile = await readFile(new URL('../src/examples/jcds-cacher-pilot.mobileconfig', import.meta.url), 'utf8');
-  const expectedCopy = expectedProfile.replace(/^\t+/gm, (tabs) => '  '.repeat(tabs.length)).trimEnd();
-  assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trimEnd(), expectedCopy);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('link', { name: 'Pilot profile', exact: true }).click(),
-  ]);
-  assert.equal(download.suggestedFilename(), 'jcds-cacher-pilot.mobileconfig');
+  const profiles = [
+    {
+      tab: 'Background services',
+      filename: 'jcds-asset-cache-background-services.mobileconfig',
+      payloadType: 'com.apple.servicemanagement',
+      excludedType: 'com.apple.ManagedClient.preferences',
+    },
+    {
+      tab: 'App settings',
+      filename: 'jcds-asset-cache-settings.mobileconfig',
+      payloadType: 'com.apple.ManagedClient.preferences',
+      excludedType: 'com.apple.servicemanagement',
+    },
+  ];
+  for (const { tab, filename, payloadType, excludedType } of profiles) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    const displayedProfile = await section.innerText();
+    assert(displayedProfile.includes(payloadType), filename);
+    assert(!displayedProfile.includes(excludedType), filename);
 
-  for (const filename of ['cache-settings.plist', 'jcds-cacher-pilot.mobileconfig']) {
+    await section.getByRole('button', { name: /copy/i }).click();
+    const source = await readFile(new URL('../src/examples/' + filename, import.meta.url), 'utf8');
+    const expectedCopy = source.replace(/^\t+/gm, (tabs) => '  '.repeat(tabs.length)).trimEnd();
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trimEnd(), expectedCopy);
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('link', { name: tab + ' profile', exact: true }).first().click(),
+    ]);
+    assert.equal(download.suggestedFilename(), filename);
+  }
+
+  for (const filename of ['cache-settings.plist', ...profiles.map(({ filename }) => filename)]) {
     const response = await page.request.get(url('/downloads/' + filename));
     const source = await readFile(new URL('../src/examples/' + filename, import.meta.url), 'utf8');
     assert.equal(response.status(), 200);

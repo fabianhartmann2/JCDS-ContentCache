@@ -5,13 +5,13 @@
 	<key>PayloadType</key>
 	<string>Configuration</string>
 	<key>PayloadIdentifier</key>
-	<string>org.example.jcds-cacher.pilot</string>
+	<string>org.example.jcds-asset-cache.settings</string>
 	<key>PayloadUUID</key>
-	<string>15BD98F6-14D2-4B81-9092-27865049015E</string>
+	<string>4B1327F2-2D0F-4B77-8CF6-450A47F29DA0</string>
 	<key>PayloadVersion</key>
 	<integer>1</integer>
 	<key>PayloadDisplayName</key>
-	<string>JCDS Asset Cache pilot</string>
+	<string>JCDS Asset Cache app settings</string>
 	<key>PayloadScope</key>
 	<string>System</string>
 	<key>PayloadRemovalDisallowed</key>
@@ -19,20 +19,20 @@
 	<key>PayloadOrganization</key>
 	<string>Example Organization</string>
 	<key>PayloadDescription</key>
-	<string>Example settings and background service approval. Scope to a test cache Mac.</string>
+	<string>Sets managed preferences on the cache Mac.</string>
 	<key>PayloadContent</key>
 	<array>
 		<dict>
 			<key>PayloadType</key>
 			<string>com.apple.ManagedClient.preferences</string>
 			<key>PayloadIdentifier</key>
-			<string>org.example.jcds-cacher.pilot.settings</string>
+			<string>org.example.jcds-asset-cache.settings.payload</string>
 			<key>PayloadUUID</key>
-			<string>7A86CD8C-9B61-4FB0-9083-AD4F447A35F2</string>
+			<string>EF488CEC-1791-445E-9E5E-17D3D15BC346</string>
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadDisplayName</key>
-			<string>JCDS Asset Cache settings</string>
+			<string>JCDS Asset Cache app settings</string>
 			<key>PayloadContent</key>
 			<dict>
 				<key>ch.appfruit.JCDSAssetCache</key>
@@ -61,33 +61,6 @@
 					</array>
 				</dict>
 			</dict>
-		</dict>
-		<dict>
-			<key>PayloadType</key>
-			<string>com.apple.servicemanagement</string>
-			<key>PayloadIdentifier</key>
-			<string>org.example.jcds-cacher.pilot.services</string>
-			<key>PayloadUUID</key>
-			<string>8DE82EF3-A66F-4C67-B287-42E01BE51683</string>
-			<key>PayloadVersion</key>
-			<integer>1</integer>
-			<key>PayloadDisplayName</key>
-			<string>JCDS Asset Cache background services</string>
-			<key>Rules</key>
-			<array>
-				<dict>
-					<key>RuleType</key>
-					<string>Label</string>
-					<key>RuleValue</key>
-					<string>ch.appfruit.jcds-cache.platform.gateway</string>
-				</dict>
-				<dict>
-					<key>RuleType</key>
-					<string>Label</string>
-					<key>RuleValue</key>
-					<string>ch.appfruit.jcds-cache.platform.helper</string>
-				</dict>
-			</array>
 		</dict>
 	</array>
 </dict>

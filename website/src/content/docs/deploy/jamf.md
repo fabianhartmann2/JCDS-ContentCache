@@ -1,14 +1,14 @@
 ---
 title: "Deploy with Jamf Pro"
-description: "Deploy, pilot, update, and roll back JCDS Asset Cache with Jamf Pro."
+description: "Deploy JCDS Asset Cache with Jamf Pro, route clients by network segment, and verify cloud failover."
 ---
 
-Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and Cacher settings profile target the cache Mac. When you use a private CA, distribute root trust to both Macs. [Network requirements](../understand/security.md#network-and-firewall)
+Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and both configuration profiles target the cache Mac. When you use a private CA, distribute root trust to both Macs. [Network requirements](../understand/security.md#network-and-firewall)
 
 ## Deploy the cache server
 
 1. Confirm the Mac, DNS, storage, and installer prerequisites. Create a dedicated API client in Jamf Pro. [Prerequisites](../start/getting-started.md#before-you-begin) · [Create the Jamf API client](../start/getting-started.md#1-create-the-jamf-pro-api-client)
-2. Scope a computer-level settings profile and the Service Management rules to the cache Mac. Set the tenant URL, API client ID, and cache hostname. Confirm that the profile installed before triggering the PKG policy. [Choose and upload a profile](../reference/configuration.mdx#deploy-a-configuration-profile)
+2. Scope the computer-level **Background services** and **App settings** profiles to the cache Mac. Set the tenant URL, API client ID, and cache hostname in the app settings profile. Confirm that both profiles installed before triggering the PKG policy. [Upload and verify both profiles](../reference/configuration.mdx#deploy-a-configuration-profile)
 3. Upload the signed, notarized **JCDS Asset Cache** PKG. If your principal distribution point is in the cloud, use **Settings → Computer management → Packages**. Create a policy under **Computers → Policies**, add the PKG to its **Packages** payload with the **Install** action, and scope it to the cache Mac. Choose a trigger you control for the pilot and check the policy result after it runs. [Jamf package upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Package_to_Jamf_Pro) · [Jamf package policy](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Deploying_a_Package_Using_a_Policy)
 4. On the cache Mac, open **JCDS Asset Cache → Services (Dienste)** and check both services and background approvals. Under **Settings → Jamf**, enter the secret locally if the profile does not supply it. Run **Test authentication (Authentifizierung testen)**. Check the lock indicators for values you intended to enforce. [Credential setup](../start/getting-started.md#2-install-and-configure-the-cache-mac) · [Profile verification](../reference/configuration.mdx#deploy-a-configuration-profile)
 5. Export the CSR on this Mac, deploy the CA trust where needed, and add the issued certificate chain to the cache Mac’s settings. Verify trusted HTTPS and a cold and warm GET from the separate client. [Certificate workflow](tls.md#issue-or-renew-a-certificate) · [Download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
@@ -17,21 +17,38 @@ The PKG installs `/Applications/JCDS Asset Cache.app` and `/usr/local/bin/JCDSAs
 
 ## Route client package requests
 
-A client can use the HTTPS origin and the `/Packages/<filename>.pkg` endpoint. The cache serves GET and HEAD, including supported byte ranges, without per-client HTTP authentication. Use DNS and network access controls as described in [Security](../understand/security.md).
+In Jamf Pro, a network segment determines which local distribution point clients use by default. The selected distribution point can fall back to the **Cloud Distribution Point** for regular package policies. Keep JCDS as the principal distribution point if it already is, and continue uploading packages there. JCDS Asset Cache fetches a package from JCDS when its local copy is missing. Cloud failover is a separate path in which the client downloads directly from JCDS if it cannot download from the local distribution point. Jamf documents failover for regular policies. Patch policies are outside this workflow. [Jamf network segments](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Network_Segments) · [Jamf file share distribution points and failover](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/File_Share_Distribution_Points)
 
-Existing policies continue to use their configured distribution source after you install the cache. Keep JCDS as the upstream and leave production client policies in place during the pilot. For a client workflow that can request an explicit HTTPS URL, test the same package path you verified with `curl`. Validate that workflow’s package integrity checks and what it does when the cache is unreachable. Fallback depends on the client workflow. This project has verified direct HTTPS delivery and the cache server’s Jamf installer policy. Client policy redirection remains tenant-specific and has no verified standard recipe in this repository.
+### Create a local distribution point
+
+1. In Jamf Pro, open **Settings → Server → File Share Distribution Points → New**.
+2. In **General**, give the distribution point a name such as **JCDS Asset Cache – Pilot** and enter the cache Mac's DNS hostname, such as `cache.example.org`. Leave **Principal Distribution Point** disabled. Select **Cloud Distribution Point** as the failover distribution point and leave load balancing off.
+3. In **HTTP** or **HTTPS**, enable **Use HTTPS downloads**. Set the port to the cache's `listenPort` (default `8443`). Use the web root (`/`) for **Context**, or leave the field empty if Jamf Pro uses a blank field for the root. Set download authentication to **None**. The resulting package URL should be `https://cache.example.org:8443/Packages/Example.pkg`. Use a hostname covered by a certificate the clients trust, and limit access to networks that should use the cache. [Jamf HTTPS downloads](https://learn.jamf.com/r/en-US/technical-articles/Enabling_HTTPS_Downloads_in_Jamf_Pro) · [Network and firewall requirements](../understand/security.md#network-and-firewall)
+4. Use **None** for the file sharing connection type where the UI offers it, then save. This distribution point serves HTTPS downloads. Jamf's distribution point API also supports an HTTPS-only record with `fileSharingConnectionType` set to `NONE`. [Add a File Share Distribution Point](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Adding_a_File_Share_Distribution_Point) · [Jamf distribution point API](https://developer.jamf.com/jamf-pro/reference/post_v1-distribution-points)
+
+### Assign the cache to a network segment
+
+1. Open **Settings → Network → Network Segments → New**, or edit an existing pilot segment.
+2. Set the starting and ending IP addresses to cover the intended pilot clients. In the distribution point field, select **JCDS Asset Cache – Pilot** and save.
+3. Create or edit a regular policy under **Computers → Policies** and add a test package from JCDS to its **Packages** payload. Use **Install** or **Cache** and keep the policy's default distribution point selection so Jamf can choose based on the client's network segment. Scope the test policy to the pilot client. An explicit distribution point in the policy overrides the segment's default. Changing an existing segment's distribution point can affect other policies that use the default. [Add a Jamf network segment](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Adding_a_Network_Segment) · [Deploy a package using a policy](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Deploying_a_Package_Using_a_Policy)
+
+### Test policy delivery and fallback
+
+1. Verify the package URL from the pilot client with a trusted HTTPS request. The path must be `/Packages/<filename>.pkg` or `/packages/<filename>.pkg`, with no share name before it. [Verify a cold request and a local hit](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
+2. Run the test policy from a client whose address is in the pilot segment. Check **Computers → Policies → your policy → Logs** and the matching package request in **Events** in JCDS Asset Cache. On the client, check `/var/log/jamf.log` for the download. [Jamf policy logs](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Viewing_and_Flushing_Logs_for_a_Policy)
+3. During the pilot, temporarily pause the local cache and repeat the policy with a package the client has yet to download. Confirm that the client can reach JCDS and that the policy log shows delivery from the cloud. Resume the cache and repeat the local delivery check. [Pause or resume the cache](../operate/cache.md#pause-or-resume-the-gateway)
 
 ## Decide when to expand the pilot
 
-- Confirm that trusted client requests still work after a cache Mac restart and that Jamf still reports the intended profile installed.
-- Confirm that an actual pilot client workflow reaches the cache. Check **Events** for the corresponding package request and source.
-- Confirm that someone receives operational alerts and owns certificate renewal. Keep the approved previous PKG available and verify the client fallback before widening scope. [Monitoring checks](../operate/monitoring.md#operation-checks) · [Rollback](#upgrade-and-roll-back)
+- Confirm that trusted client requests still work after a cache Mac restart and that Jamf still reports both configuration profiles installed.
+- Confirm that a pilot package policy reaches the cache and falls back to JCDS when the local endpoint is unavailable. [Pilot delivery checks](#test-policy-delivery-and-fallback)
+- Confirm that someone receives operational alerts and owns certificate renewal. Keep the approved previous PKG available before widening scope. [Monitoring checks](../operate/monitoring.md#operation-checks) · [Rollback](#upgrade-and-roll-back)
 
 ## Upgrade and roll back
 
 1. Keep the current and previous notarized PKGs available and review the target version’s notes. Keep the test scope narrow and schedule the upgrade if active downloads would be affected.
 2. Deploy the current PKG. It refreshes bundled service registration. In 0.5.33, the installer reopens the admin app in the same login session if it was open when the update began. Configuration, published cache files, and System Keychain items remain on the Mac.
-3. Verify the receipt, the app version, both service states, trusted HTTPS, and a package request. Confirm that the managed profile and cache settings are still effective.
+3. Verify the receipt, the app version, both service states, trusted HTTPS, and a package request. Confirm that both profiles are still effective.
 
 ```bash
 pkgutil --pkg-info ch.appfruit.JCDSAssetCache

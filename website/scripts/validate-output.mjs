@@ -61,7 +61,11 @@ for (const { url, page } of references) {
   local++;
 }
 
-for (const filename of ['cache-settings.plist', 'jcds-cacher-pilot.mobileconfig']) {
+for (const filename of [
+  'cache-settings.plist',
+  'jcds-asset-cache-background-services.mobileconfig',
+  'jcds-asset-cache-settings.mobileconfig',
+]) {
   const expected = await readFile(new URL('../src/examples/' + filename, import.meta.url), 'utf8');
   const built = await readFile(new URL('downloads/' + filename, dist), 'utf8');
   assert.equal(built, expected, filename);
@@ -69,4 +73,4 @@ for (const filename of ['cache-settings.plist', 'jcds-cacher-pilot.mobileconfig'
 assert((await stat(new URL('pagefind/pagefind.js', dist))).isFile(), 'Pagefind index missing');
 assert(diagrams >= 4, `Expected at least four rendered diagrams, found ${diagrams}`);
 assert(canonical >= pages.size - 1, 'Expected canonical URLs on the published guides');
-console.log(`Validated ${pages.size} HTML pages, ${local} local references, ${diagrams} SVG diagrams, and two profile downloads.`);
+console.log(`Validated ${pages.size} HTML pages, ${local} local references, ${diagrams} SVG diagrams, and three configuration downloads.`);
