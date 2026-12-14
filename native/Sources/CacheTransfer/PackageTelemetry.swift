@@ -30,8 +30,24 @@ struct PackageTelemetry: Sendable {
 
     func event(result: MeasuredResponse.Result, at time: Date, debug: Bool) -> ObservedEvent {
         let issue = Self.failureReason(result)
-        var event = ObservedEvent(id: id, time: time, kind: .request, level: issue == nil ? .success : .error,
-                                  title: issue ?? "Paket ausgeliefert")
+        var event = observation(id: id, time: time, level: issue == nil ? .success : .error,
+                                title: issue ?? "Paket ausgeliefert", result: result, debug: debug)
+        event.bytes = result.bytes
+        event.milliseconds = Int(result.seconds * 1_000)
+        event.incomplete = !result.complete
+        return event
+    }
+
+    func startEvent(result: MeasuredResponse.Result, debug: Bool) -> ObservedEvent {
+        var event = observation(id: id + "-start", time: .now, level: .success,
+                                title: "Paketübertragung gestartet", result: result, debug: debug)
+        event.startedDownload = true
+        return event
+    }
+
+    private func observation(id: String, time: Date, level: EventLevel, title: String,
+                             result: MeasuredResponse.Result, debug: Bool) -> ObservedEvent {
+        var event = ObservedEvent(id: id, time: time, kind: .request, level: level, title: title)
         event.filename = filename
         event.subnet = subnet
         event.clientIP = debug ? clientIP : nil
@@ -39,15 +55,12 @@ struct PackageTelemetry: Sendable {
         event.servedFrom = result.source.map(PackageOrigin.init)
         event.status = result.status
         event.method = method
-        event.bytes = result.bytes
-        event.milliseconds = Int(result.seconds * 1_000)
         event.range = range
         event.contentRange = result.contentRange
         event.clientKind = clientKind
         event.upstreamMilliseconds = result.upstreamMilliseconds
         event.upstreamStatus = result.upstreamStatus
         event.correlation = result.flight?.uuidString.lowercased()
-        event.incomplete = !result.complete
         return event
     }
 

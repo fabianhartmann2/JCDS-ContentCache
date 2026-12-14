@@ -338,6 +338,10 @@ public struct CachePreferences: Sendable {
         }
     }
 
+    public func confirmedCacheRoot() -> String? {
+        try? transaction(persist: false) { $0.confirmed?.values[CacheSetting.cacheRoot.rawValue]?.string }
+    }
+
     public func selectedRevision() throws -> Revision? {
         try transaction { state in
             expire(&state)

@@ -17,6 +17,8 @@
 	<dict>
 		<key>ch.appfruit.jcds-cache.platform.gateway</key>
 		<true/>
+		<key>ch.appfruit.jcds-cache.platform.gateway.widgets</key>
+		<true/>
 	</dict>
 	<key>KeepAlive</key>
 	<true/>

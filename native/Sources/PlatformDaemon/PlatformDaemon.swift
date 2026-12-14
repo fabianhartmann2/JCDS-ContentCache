@@ -145,7 +145,7 @@ public enum PlatformDaemon {
                 }
             }
 
-            let monitor = service == .gateway && preferences != nil ? CacheStatusMonitor() : nil
+            let monitor = preferences != nil ? CacheStatusMonitor() : nil
             let observations = preferences.flatMap { _ in try? ObservabilityStore(directory: installedDirectory) }
             if preferences != nil && observations == nil { logger.error("Observability database could not be opened") }
             let startup = StartupDiagnostics()
@@ -166,12 +166,19 @@ public enum PlatformDaemon {
             }
             listener.setConnectionCodeSigningRequirement(clientRequirement)
 
+            let widgets: WidgetSnapshotListener? = if service == .gateway, let team = settings.developerTeam,
+                                                     let preferences, let monitor, let observations {
+                try WidgetSnapshotListener(team: team, preferences: preferences, monitor: monitor, observations: observations)
+            } else {
+                nil
+            }
             let bootStatus = statusProvider.snapshot()
             logger.notice("Started with UID \(bootStatus.uid, privacy: .public); test fixture readable: \(bootStatus.fixtureReadable.map(String.init) ?? "not tested", privacy: .public)")
-            return withExtendedLifetime((listener, delegate)) { () -> Never in
+            return withExtendedLifetime((listener, delegate, widgets)) { () -> Never in
                 listener.resume()
+                widgets?.resume()
                 if let preferences {
-                    if let monitor {
+                    if service == .gateway, let monitor {
                         superviseGateway(revision: revision, preferences: preferences, monitor: monitor,
                                          observations: observations, startup: startup, logger: logger)
                     } else {
@@ -206,7 +213,7 @@ public enum PlatformDaemon {
                         }
                         if let revision {
                             Task {
-                                await runListener(.helper, revision: revision, preferences: preferences, monitor: nil,
+                                await runListener(.helper, revision: revision, preferences: preferences, monitor: monitor,
                                                   observations: observations, startup: startup, logger: logger)
                                 exit(EXIT_FAILURE)
                             }
@@ -427,7 +434,8 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
             fixtureReadable: service == .helper && checkSystemKeychain ? SystemProbes.fixtureIsReadable() : nil,
             managedValue: probe.value, managedValueIsForced: probe.forced, cache: monitor?.snapshot,
             fillLimit: limit, settings: settings, tlsIdentity: monitor?.tlsIdentity,
-            cacheFolderIssue: startup.cacheFolder.withLock { $0 }, gatewayAvailability: monitor?.gatewayAvailability
+            cacheFolderIssue: startup.cacheFolder.withLock { $0 }, gatewayAvailability: monitor?.gatewayAvailability,
+            jamfPackageActivity: monitor?.jamfPackageActivity
         )
     }
 

@@ -95,6 +95,63 @@ struct GatewayMetricsTests {
         #expect(traffic.live().activeDownloads == 0)
     }
 
+    @Test func transferStartsAppearBeforeCompletionWithoutCountingExtraRequests() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("jcds-transfer-events-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let observations = try ObservabilityStore(directory: directory.path)
+        let traffic = GatewayTraffic(observations: observations, readDebug: { true })
+        let request = ObservationQuery(hours: 1, eventsOnly: true, kind: .request)
+        let baseline = try observations.query(request, policy: .standard, cacheRoot: nil)
+        let cursor = ObservationQuery(hours: 1, eventsOnly: true, kind: .request, afterEventSequence: baseline.eventSequence)
+        let get = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/packages/fixture.pkg")
+        let measurement = try #require(traffic.response(for: get, peer: "192.0.2.18"))
+        let head = HTTPServerResponsePart.head(.init(version: .http1_1, status: .ok, headers: [
+            "Content-Length": "4", "X-Package-Source": "LOCAL"
+        ]))
+
+        measurement.starting(head)
+        #expect(try observations.query(cursor, policy: .standard, cacheRoot: nil).events.isEmpty)
+        measurement.written(head)
+        measurement.written(head)
+        let starts = try observations.query(cursor, policy: .standard, cacheRoot: nil)
+        let event = try #require(starts.events.first)
+        #expect(starts.events.count == 1)
+        #expect(event.startedDownload)
+        #expect(event.title == "Paketübertragung gestartet")
+        #expect(event.filename == "fixture.pkg")
+        #expect(event.servedFrom == .local)
+        #expect(event.subnet == "192.0.2.0/24")
+        #expect(event.clientIP == nil && event.bytes == nil && event.milliseconds == nil)
+        let before = try observations.widgetSnapshot(hours: 1, cacheRoot: nil, current: nil)
+        #expect(before.requests == 0 && before.subnets.isEmpty)
+
+        measurement.written(.body(.byteBuffer(ByteBuffer(repeating: 1, count: 4))))
+        measurement.written(.end(nil))
+        traffic.record(measurement)
+        let completionCursor = ObservationQuery(hours: 1, eventsOnly: true, kind: .request,
+                                                afterEventSequence: starts.eventSequence)
+        let completed = try observations.query(completionCursor, policy: .standard, cacheRoot: nil).events
+        #expect(completed.count == 1)
+        #expect(completed.first.map { $0.id + "-start" } == event.id)
+        let after = try observations.widgetSnapshot(hours: 1, cacheRoot: nil, current: nil)
+        #expect(after.requests == 1 && after.cacheHits == 1 && after.dataServed == 4)
+        #expect(after.subnets.first?.requests == 1)
+        #expect(try observations.query(.init(hours: 1), policy: .standard, cacheRoot: nil).snapshot?.requests == 1)
+
+        var headOnly = get
+        headOnly.method = .HEAD
+        let metadata = try #require(traffic.response(for: headOnly))
+        metadata.starting(head)
+        metadata.written(head)
+        let rejected = try #require(traffic.response(for: get))
+        let failure = HTTPServerResponsePart.head(.init(version: .http1_1, status: .notFound, headers: ["Content-Length": "0"]))
+        rejected.starting(failure)
+        rejected.written(failure)
+        #expect(try observations.query(request, policy: .standard, cacheRoot: nil).events.filter(\.startedDownload).count == 1)
+    }
+
     @Test func closingAfterReceivingTheAdvertisedResponseIsNotAFailure() {
         let responseHead = HTTPServerResponsePart.head(
             HTTPResponseHead(version: .http1_1, status: .ok, headers: ["Content-Length": "4"]))

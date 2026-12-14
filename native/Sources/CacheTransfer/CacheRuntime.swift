@@ -11,6 +11,13 @@ public final class CacheStatusMonitor: Sendable {
     private let certificate = Mutex<TLSIdentityStatus.Certificate?>(nil)
     private let desiredTLS = Mutex<TLSIdentityStatus?>(nil)
     private let availability = Mutex<GatewayAvailability?>(nil)
+    private let packageActivity = Mutex<JamfPackageActivity?>(nil)
+
+    public var jamfPackageActivity: JamfPackageActivity? { packageActivity.withLock { $0 } }
+
+    fileprivate func recordPackageActivity(_ activity: JamfPackageActivity) {
+        packageActivity.withLock { $0 = activity }
+    }
 
     public var tlsIdentity: TLSIdentityStatus? {
         let draft = desiredTLS.withLock { $0 }
@@ -306,7 +313,10 @@ public enum CacheRuntime {
         readSecret: @escaping @Sendable (String) throws -> String
     ) async throws {
         if service == .helper {
-            let jamf = JamfClient(config: config.connection, retryAttempts: config.upstreamRetryAttempts) { try readSecret(config.connection.clientID) }
+            let jamf = JamfClient(config: config.connection, retryAttempts: config.upstreamRetryAttempts,
+                                  observePackageRequest: { monitor?.recordPackageActivity($0) }) {
+                try readSecret(config.connection.clientID)
+            }
             try await run(service, root: config.cacheRoot, port: config.listenPort, catalog: nil,
                           allowedPackages: config.allowedPackageNames, policy: config.cachePolicy,
                           helperSocketPath: config.helperSocketPath, liveFillLimit: liveFillLimit, observations: observations,

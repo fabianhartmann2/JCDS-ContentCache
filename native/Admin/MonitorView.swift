@@ -32,6 +32,10 @@ struct MonitorView: View {
     @State private var settingsAfterSetup: PreferencePane?
     @State private var destination: Destination? = .overview
     @State private var range = ObservationRange.day
+    @State private var measurementGroup = ObservationMeasurements.Group.network
+    @State private var cachedOnly = false
+    @State private var serviceSelection = ServiceNode.gateway
+    @State private var returnsToServices = false
 
     var body: some View {
         NavigationSplitView {
@@ -54,10 +58,23 @@ struct MonitorView: View {
             }
         } detail: {
             MonitorDetail(destination: destination ?? .overview, model: model, range: range,
+                          measurementGroup: $measurementGroup, cachedOnly: $cachedOnly,
+                          serviceSelection: $serviceSelection, showPackages: showCachedPackages,
                           setupAction: setupAction, showSettings: showSettings,
                           showServices: { destination = .services })
                 .navigationTitle((destination ?? .overview).rawValue)
                 .toolbar {
+                    if destination == .measurements && returnsToServices {
+                        ToolbarItem(placement: .navigation) {
+                            Button {
+                                destination = .services
+                            } label: {
+                                Label("Zurück zu Dienste", systemImage: "chevron.left")
+                            }
+                            .keyboardShortcut("[", modifiers: .command)
+                            .help("Zurück zu Dienste")
+                        }
+                    }
                     if destination != .services {
                         ToolbarItem(placement: .primaryAction) {
                             if destination == .events {
@@ -68,6 +85,9 @@ struct MonitorView: View {
                         }
                     }
                 }
+        }
+        .onChange(of: destination) { _, current in
+            if current != .measurements { returnsToServices = false }
         }
         .onChange(of: setupEvidence.initialSetupNeeded, initial: true) { _, needed in
             guard !consideredFirstRun, let needed else { return }
@@ -105,6 +125,13 @@ struct MonitorView: View {
         return SetupAction(title: "Einrichtung öffnen") { navigation.openSetup() }
     }
 
+    private func showCachedPackages() {
+        measurementGroup = .packages
+        cachedOnly = true
+        returnsToServices = true
+        destination = .measurements
+    }
+
     private func showSettings(_ pane: PreferencePane) {
         navigation.settingsPane = pane
         openSettings()
@@ -126,6 +153,10 @@ private struct MonitorDetail: View {
     let destination: Destination
     let model: LiveMeasurements
     let range: ObservationRange
+    @Binding var measurementGroup: ObservationMeasurements.Group
+    @Binding var cachedOnly: Bool
+    @Binding var serviceSelection: ServiceNode
+    let showPackages: () -> Void
     let setupAction: SetupAction?
     let showSettings: (PreferencePane) -> Void
     let showServices: () -> Void
@@ -164,7 +195,10 @@ private struct MonitorDetail: View {
 
     var body: some View {
         if destination == .services {
-            ServicesView(model: model, showTLS: { showSettings(.tls) })
+            ServicesView(model: model, selection: $serviceSelection, inventory: history?.snapshot,
+                         showTLS: { showSettings(.tls) }, showJamf: { showSettings(.jamf) },
+                         showPackages: showPackages)
+                .task(id: range) { await model.pollObservations(range) }
         } else if let issue = model.cacheFolderIssue, destination != .events {
             ContentUnavailableView {
                 Label("Cache-Ordner blockiert den Start", systemImage: "folder.badge.gearshape")
@@ -223,7 +257,7 @@ private struct MonitorDetail: View {
                                       activeJCDSDownloads: model.gateway?.cache?.helper?.activeDownloads)
             } else {
                 ObservationMeasurements(snapshot: history.snapshot, model: model, latest: model.latest, range: range,
-                                        freshness: freshness)
+                                        freshness: freshness, group: $measurementGroup, cachedOnly: $cachedOnly)
             }
         } else if model.failedRange == range {
             ContentUnavailableView {
@@ -655,7 +689,7 @@ private struct Counter: Identifiable {
     init(_ title: String, _ value: Int) { self.init(title, value.formatted()) }
 }
 
-private extension CacheFolderIssue {
+extension CacheFolderIssue {
     var explanation: String {
         switch reason {
         case .permissions: "Die Zugriffsrechte des Ordners entsprechen nicht den Anforderungen des Cache-Dienstes."
@@ -665,7 +699,7 @@ private extension CacheFolderIssue {
     }
 }
 
-private struct CacheFolderRepairControls: View {
+struct CacheFolderRepairControls: View {
     let model: LiveMeasurements
     let issue: CacheFolderIssue
 
@@ -688,7 +722,7 @@ private struct CacheFolderRepairControls: View {
     }
 }
 
-private extension FeedState {
+extension FeedState {
     var statusStyle: ServiceStateLabel.State {
         switch self {
         case .live: .available
@@ -696,119 +730,6 @@ private extension FeedState {
         case .paused: .paused
         case .loading, .empty, .applyingSettings: .waiting
         default: .warning
-        }
-    }
-}
-
-private struct ServicesView: View {
-    let model: LiveMeasurements
-    let showTLS: () -> Void
-    @State private var confirmPause = false
-
-    var body: some View {
-        Form {
-            if let issue = model.cacheFolderIssue {
-                Section("Cache-Ordner blockiert den Start") {
-                    Label(issue.explanation, systemImage: "folder.badge.gearshape")
-                    CacheFolderRepairControls(model: model, issue: issue)
-                }
-            }
-            Section("Betrieb") {
-                ServiceStatusRow(title: "Gateway", icon: "network", status: gatewayState)
-                gatewayPauseControls
-                if let warning = model.tlsWarning {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label {
-                            Text(warning == .bootstrap ? "Für den regulären Betrieb ein signiertes Serverzertifikat einrichten."
-                                 : warning.detail)
-                        } icon: {
-                            Image(systemName: warning.blocksHTTPS ? "xmark.circle" : "exclamationmark.triangle")
-                                .foregroundStyle(warning.blocksHTTPS ? Color.red : Color.orange)
-                                .accessibilityHidden(true)
-                        }
-                        Button("TLS-Einstellungen öffnen", action: showTLS)
-                            .buttonStyle(.link)
-                    }
-                    .font(.callout)
-                }
-                ServiceStatusRow(title: "Helper", icon: "arrow.down.to.line", status: helperState)
-
-                if model.gateway != nil || model.helper != nil {
-                    DisclosureGroup("Technische Details") {
-                        technicalDetails
-                    }
-                }
-            }
-            if BackgroundServices.isBundled { BackgroundServicesSection() }
-        }
-        .formStyle(.grouped)
-    }
-
-    @ViewBuilder private var gatewayPauseControls: some View {
-        if let policy = model.gatewayPause {
-            if policy.isManaged {
-                Label("Pause durch MDM verwaltet", systemImage: "lock")
-                    .foregroundStyle(.secondary)
-                if policy.managedPaused == nil {
-                    Text("Der verwaltete Wert für die Pause ist ungültig.").foregroundStyle(.orange)
-                }
-            } else {
-                HStack {
-                    if policy.isPaused {
-                        Button("Cache fortsetzen") { Task { await model.setGatewayPaused(false) } }
-                    } else {
-                        Button("Cache pausieren …") { confirmPause = true }
-                    }
-                    if model.updatingGatewayPause {
-                        ProgressView().controlSize(.small).accessibilityLabel("Cache-Status wird geändert")
-                    }
-                }
-                .disabled(!model.canChangeGatewayPause)
-                .alert("Cache pausieren?", isPresented: $confirmPause) {
-                    Button("Abbrechen", role: .cancel) {}
-                    Button("Cache pausieren") { Task { await model.setGatewayPaused(true) } }
-                } message: {
-                    Text("Der Cache nimmt keine neuen HTTPS-Anfragen mehr an. Laufende Anfragen erhalten bis zu 30 Sekunden zum Abschliessen. Die Pause bleibt bis zum Fortsetzen aktiv.")
-                }
-            }
-        }
-        if let message = model.gatewayPauseMessage {
-            Text(message).font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private var gatewayState: ServiceStateLabel {
-        guard let gateway = model.gateway else { return unavailableState }
-        if gateway.cacheFolderIssue != nil { return ServiceStateLabel("Start blockiert", .warning) }
-        return ServiceStateLabel(LocalizedStringKey(model.state.title), model.state.statusStyle)
-    }
-
-    private var helperState: ServiceStateLabel {
-        guard let helper = model.helper else { return unavailableState }
-        if helper.cacheFolderIssue != nil { return ServiceStateLabel("Start blockiert", .warning) }
-        return ServiceStateLabel("Erreichbar", .available)
-    }
-
-    private var unavailableState: ServiceStateLabel {
-        model.state == .loading ? ServiceStateLabel("Wird geprüft …", .waiting) :
-            ServiceStateLabel("Nicht erreichbar", .warning)
-    }
-
-    @ViewBuilder private var technicalDetails: some View {
-        if let gateway = model.gateway {
-            LabeledContent("Gateway-UID", value: String(gateway.uid))
-            if let reachable = gateway.helperReachable {
-                LabeledContent("Helper-Socket", value: reachable ? "Erreichbar" : "Nicht erreichbar")
-            }
-            if let cache = gateway.cache {
-                LabeledContent("HTTPS", value: cache.tls ? "Aktiv" : "Inaktiv")
-            }
-        }
-        if let helper = model.helper {
-            LabeledContent("Helper-UID", value: String(helper.uid))
-            if let limit = helper.fillLimit {
-                LabeledContent("Max. parallele Downloads", value: limit.effective.formatted())
-            }
         }
     }
 }

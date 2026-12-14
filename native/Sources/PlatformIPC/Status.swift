@@ -31,6 +31,26 @@ public enum GatewayAvailability: String, Codable, Sendable {
     case draining, paused, expired
 }
 
+public struct JamfPackageActivity: Codable, Equatable, Sendable {
+    public enum Operation: String, Codable, Sendable { case catalog, packageURL }
+    public enum Result: String, Codable, Sendable {
+        case succeeded, notFound, accessDenied, timedOut, unavailable, invalidResponse, rejectedDestination
+    }
+    public enum Authentication: String, Codable, Sendable { case reusedToken, requestedToken }
+
+    public let observedAt: Date
+    public let operation: Operation
+    public let result: Result
+    public let authentication: Authentication?
+
+    public init(observedAt: Date, operation: Operation, result: Result, authentication: Authentication?) {
+        self.observedAt = observedAt
+        self.operation = operation
+        self.result = result
+        self.authentication = authentication
+    }
+}
+
 public struct Status: Codable, Sendable {
     public let service: Service
     public let uid: UInt32
@@ -44,12 +64,14 @@ public struct Status: Codable, Sendable {
     public let tlsIdentity: TLSIdentityStatus?
     public let cacheFolderIssue: CacheFolderIssue?
     public let gatewayAvailability: GatewayAvailability?
+    public let jamfPackageActivity: JamfPackageActivity?
 
     public init(
         service: Service, uid: UInt32, helperReachable: Bool?, fixtureReadable: Bool?,
         managedValue: String?, managedValueIsForced: Bool, cache: CacheOperationalStatus? = nil,
         fillLimit: FillLimit? = nil, settings: CacheSettingsSnapshot? = nil, tlsIdentity: TLSIdentityStatus? = nil,
-        cacheFolderIssue: CacheFolderIssue? = nil, gatewayAvailability: GatewayAvailability? = nil
+        cacheFolderIssue: CacheFolderIssue? = nil, gatewayAvailability: GatewayAvailability? = nil,
+        jamfPackageActivity: JamfPackageActivity? = nil
     ) {
         self.service = service
         self.uid = uid
@@ -63,6 +85,7 @@ public struct Status: Codable, Sendable {
         self.tlsIdentity = tlsIdentity
         self.cacheFolderIssue = cacheFolderIssue
         self.gatewayAvailability = gatewayAvailability
+        self.jamfPackageActivity = jamfPackageActivity
     }
 }
 
@@ -244,6 +267,13 @@ public enum StatusClient {
             options: sessionProof ? [] : .privileged
         )
         connection.remoteObjectInterface = NSXPCInterface(with: StatusProtocol.self)
+        return try await exchange(connection, requirement: requirement, timeout: timeout, invoke: invoke)
+    }
+
+    static func exchange<Peer>(
+        _ connection: NSXPCConnection, requirement: String, timeout: Duration = .seconds(5),
+        invoke: @escaping @Sendable (Peer, @escaping @Sendable (Data?) -> Void) -> Void
+    ) async throws -> Data {
         connection.setCodeSigningRequirement(requirement)
         connection.resume()
         defer { connection.invalidate() }
@@ -251,7 +281,7 @@ public enum StatusClient {
         let replies = AsyncThrowingStream<Data, Error> { continuation in
             guard let peer = connection.remoteObjectProxyWithErrorHandler({
                 continuation.finish(throwing: $0)
-            }) as? StatusProtocol else {
+            }) as? Peer else {
                 continuation.finish(throwing: PlatformError.invalidResponse)
                 return
             }

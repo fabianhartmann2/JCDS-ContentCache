@@ -47,6 +47,7 @@ actor JamfClient {
     private let config: JamfConnection
     private let maximumDownloadBytes: Int64?
     private let retryAttempts: Int
+    private let observePackageRequest: (@Sendable (JamfPackageActivity) -> Void)?
     private let readSecret: @Sendable () throws -> String
     private let session: URLSession
     private var token: Token?
@@ -55,11 +56,13 @@ actor JamfClient {
     private var refreshingCatalog: Task<Catalog, Error>?
 
     init(config: JamfConnection, maximumDownloadBytes: Int64? = nil, retryAttempts: Int = 0,
+         observePackageRequest: (@Sendable (JamfPackageActivity) -> Void)? = nil,
          readSecret: @escaping @Sendable () throws -> String) {
         self.config = config
         self.maximumDownloadBytes = maximumDownloadBytes
         self.retryAttempts = retryAttempts
         self.readSecret = readSecret
+        self.observePackageRequest = observePackageRequest
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.timeoutIntervalForRequest = 10
         sessionConfig.timeoutIntervalForResource = 12
@@ -89,13 +92,16 @@ actor JamfClient {
         else { throw JamfAPIError.invalidResponse }
         if let maximumDownloadBytes, package.length > maximumDownloadBytes { throw JamfAPIError.rejectedDestination }
         let url = endpoint("api", "v1", "jcds", "files", filename)
-        let (status, bytes) = try await authenticated(url, limit: 1_048_576)
-        if status == 404 { return nil }
-        try checkStatus(status)
-        struct Link: Decodable { let uri: URL }
-        guard let link = try? JSONDecoder().decode(Link.self, from: bytes) else { throw JamfAPIError.invalidResponse }
-        try config.downloadPolicy.validateDestination(link.uri)
-        return ResolvedPackage(spec: package, upstream: link.uri)
+        return try await packageRequest(.packageURL, url: url, limit: 1_048_576) { status, bytes in
+            if status == 404 { return nil }
+            try checkStatus(status)
+            struct Link: Decodable { let uri: URL }
+            guard let link = try? JSONDecoder().decode(Link.self, from: bytes) else {
+                throw JamfAPIError.invalidResponse
+            }
+            try config.downloadPolicy.validateDestination(link.uri)
+            return ResolvedPackage(spec: package, upstream: link.uri)
+        }
     }
 
     private func catalogEntries() async throws -> [Entry] {
@@ -112,28 +118,35 @@ actor JamfClient {
     }
 
     private func fetchCatalog() async throws -> Catalog {
-        let (status, bytes) = try await authenticated(endpoint("api", "v1", "jcds", "files"), limit: 64 * 1024 * 1024)
-        try checkStatus(status)
-        let decoder = JSONDecoder()
-        let entries: [Entry]
-        if let list = try? decoder.decode([Entry].self, from: bytes) {
-            entries = list
-        } else if let response = try? decoder.decode(CatalogEnvelope.self, from: bytes),
-                  let list = response.results ?? response.files,
-                  (response.totalCount ?? list.count) == list.count {
-            entries = list
-        } else {
-            throw JamfAPIError.invalidResponse
+        let url = endpoint("api", "v1", "jcds", "files")
+        return try await packageRequest(.catalog, url: url, limit: 64 * 1024 * 1024) { status, bytes in
+            try checkStatus(status)
+            let decoder = JSONDecoder()
+            let entries: [Entry]
+            if let list = try? decoder.decode([Entry].self, from: bytes) {
+                entries = list
+            } else if let response = try? decoder.decode(CatalogEnvelope.self, from: bytes),
+                      let list = response.results ?? response.files,
+                      (response.totalCount ?? list.count) == list.count {
+                entries = list
+            } else {
+                throw JamfAPIError.invalidResponse
+            }
+            return Catalog(entries: entries, refreshAt: .now + .seconds(30))
         }
-        return Catalog(entries: entries, refreshAt: .now + .seconds(30))
     }
 
     func verifyAuthentication() async throws {
-        _ = try await accessToken()
+        var authentication: JamfPackageActivity.Authentication?
+        _ = try await accessToken(authentication: &authentication)
     }
 
-    private func accessToken() async throws -> Token {
-        if let token, ContinuousClock.now < token.refreshAt { return token }
+    private func accessToken(authentication: inout JamfPackageActivity.Authentication?) async throws -> Token {
+        if let token, ContinuousClock.now < token.refreshAt {
+            authentication = .reusedToken
+            return token
+        }
+        authentication = .requestedToken
         if let refreshingToken { return try await refreshingToken.value }
         let task = Task {
             defer { refreshingToken = nil }
@@ -192,7 +205,8 @@ actor JamfClient {
         }, resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw JamfAPIError.invalidConfiguration }
-        let (status, response) = try await authenticated(url, limit: limit)
+        var authentication: JamfPackageActivity.Authentication?
+        let (status, response) = try await authenticated(url, limit: limit, authentication: &authentication)
         switch status {
         case 403: throw permission
         case 404, 405, 501: throw JamfDistributionPointReport.Problem.unsupported
@@ -201,14 +215,45 @@ actor JamfClient {
         return response
     }
 
-    private func authenticated(_ url: URL, limit: Int) async throws -> (Int, Data) {
+    private func packageRequest<Value>(
+        _ operation: JamfPackageActivity.Operation, url: URL, limit: Int,
+        decode: (Int, Data) throws -> Value
+    ) async throws -> Value {
+        var authentication: JamfPackageActivity.Authentication?
+        func record(_ result: JamfPackageActivity.Result) {
+            observePackageRequest?(JamfPackageActivity(observedAt: .now, operation: operation,
+                                                       result: result, authentication: authentication))
+        }
+        do {
+            let (status, data) = try await authenticated(url, limit: limit, authentication: &authentication)
+            let value = try decode(status, data)
+            record(status == 404 ? .notFound : .succeeded)
+            return value
+        } catch {
+            if !Task.isCancelled {
+                let result: JamfPackageActivity.Result = switch error as? JamfAPIError {
+                case .credentials: .accessDenied
+                case .timeout: .timedOut
+                case .invalidConfiguration, .invalidResponse: .invalidResponse
+                case .rejectedDestination: .rejectedDestination
+                default: .unavailable
+                }
+                record(result)
+            }
+            throw error
+        }
+    }
+
+    private func authenticated(
+        _ url: URL, limit: Int, authentication: inout JamfPackageActivity.Authentication?
+    ) async throws -> (Int, Data) {
         var request = URLRequest(url: url)
-        let first = try await accessToken()
+        let first = try await accessToken(authentication: &authentication)
         request.setValue("Bearer " + first.bearer, forHTTPHeaderField: "Authorization")
         let firstReply = try await send(request, limit: limit)
         guard firstReply.0 == 401 else { return firstReply }
         if token?.bearer == first.bearer { token = nil }
-        let replacement = try await accessToken()
+        let replacement = try await accessToken(authentication: &authentication)
         request.setValue("Bearer " + replacement.bearer, forHTTPHeaderField: "Authorization")
         return try await send(request, limit: limit)
     }

@@ -589,7 +589,8 @@ struct ObservationMeasurements: View {
     let latest: MetricSample?
     let range: ObservationRange
     let freshness: DataFreshness
-    @State private var group = Group.network
+    @Binding var group: Group
+    @Binding var cachedOnly: Bool
     @State private var viewportHeight: CGFloat = 0
 
     private var networkChartHeight: CGFloat {
@@ -600,7 +601,7 @@ struct ObservationMeasurements: View {
         if group == .packages {
             VStack(alignment: .leading, spacing: 17) {
                 heading
-                PackageTelemetry(snapshot: snapshot, team: model.team) {
+                PackageTelemetry(snapshot: snapshot, team: model.team, cachedOnly: $cachedOnly) {
                     await model.refreshObservations(range)
                 }
             }
@@ -755,10 +756,10 @@ private struct NetworkTelemetry: View {
 private struct PackageTelemetry: View {
     let snapshot: ObservationSnapshot
     let team: String
+    @Binding var cachedOnly: Bool
     let didRemove: () async -> Void
 
     @State private var query = ""
-    @State private var cachedOnly = false
     @State private var selection: PackageDemand?
     @State private var sortOrder = [KeyPathComparator(\PackageDemand.requests, order: .reverse),
                                     KeyPathComparator(\PackageDemand.name)]

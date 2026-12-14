@@ -29,6 +29,7 @@ public final class ObservabilityStore: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private let log = Logger(subsystem: "ch.appfruit.jcds-cache.events", category: "collector")
     static let networkThreshold = 70.0
+    private static let clientTransferKind = "Paketübertragung"
 
     public init(directory: String) throws {
         var metadata = stat()
@@ -193,9 +194,11 @@ public final class ObservabilityStore: @unchecked Sendable {
         let ip = event.clientIP
         var redacted = event
         redacted.clientIP = nil
+        // Store starts outside the completed-request rollups. Keep the payload compatible with older readers.
+        let kind = event.kind == .request && event.startedDownload ? Self.clientTransferKind : event.kind.rawValue
         // Keep the IP in a separate column so non-debug queries never select it.
         try database.execute(query + " INTO events (rowid, id, time, kind, level, filename, subnet, search, ip, pressure, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
-            .integer(sequence), .text(event.id), .real(event.time.timeIntervalSince1970), .text(event.kind.rawValue), .text(event.level.rawValue),
+            .integer(sequence), .text(event.id), .real(event.time.timeIntervalSince1970), .text(kind), .text(event.level.rawValue),
             .text(event.filename ?? ""), .text(event.subnet ?? ""), .text(search), ip.map(TelemetryDatabase.Value.text) ?? .null,
             .integer(Int64(event.pressure ?? 0)), .blob(try encoder.encode(redacted))
         ])
@@ -273,7 +276,13 @@ public final class ObservabilityStore: @unchecked Sendable {
             arguments.append(.integer(after))
         }
         if let level = query.level { sql += " AND level = ?"; arguments.append(.text(level.rawValue)) }
-        if let kind = query.kind { sql += " AND kind = ?"; arguments.append(.text(kind.rawValue)) }
+        if query.kind == .request {
+            sql += " AND kind IN (?, ?)"
+            arguments += [.text(EventKind.request.rawValue), .text(Self.clientTransferKind)]
+        } else if let kind = query.kind {
+            sql += " AND kind = ?"
+            arguments.append(.text(kind.rawValue))
+        }
         if let cursor = query.cursor {
             sql += " AND (time, id) < (?, ?)"
             arguments += [.real(cursor.time.timeIntervalSince1970), .text(cursor.id)]
@@ -311,23 +320,7 @@ public final class ObservabilityStore: @unchecked Sendable {
                            inventory: MetricsSnapshot.Inventory?) throws -> ObservationSnapshot {
         let span = hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 1_800 : hours <= 168 ? 14_400 : 86_400
         let demandMinutes = Self.activityInterval(hours: hours)
-        let demandSpan = Double(demandMinutes * 60)
-        let bucketStart = floor(start / demandSpan) * demandSpan
-        let firstMinute = floor(start / 60) * 60
-        let summary = try database.statement("""
-            SELECT CAST((minute - ?) / ? AS INTEGER), sum(requests), sum(local_hits), sum(shared), sum(downloads)
-            FROM demand WHERE minute BETWEEN ? AND ? GROUP BY 1
-            """, [.real(bucketStart), .integer(Int64(demandSpan)), .real(firstMinute), .real(end)])
-        var counts: [Int: DemandInterval] = [:]
-        while try summary.step() {
-            let index = Int(summary.int(0))
-            counts[index] = DemandInterval(time: Date(timeIntervalSince1970: bucketStart + Double(index) * demandSpan),
-                                           requests: Int(summary.int(1)), cacheHits: Int(summary.int(2)),
-                                           sharedRequests: Int(summary.int(3)), downloads: Int(summary.int(4)))
-        }
-        let demand = stride(from: bucketStart, through: end, by: demandSpan).enumerated().map { index, time in
-            counts[index] ?? DemandInterval(time: Date(timeIntervalSince1970: time), requests: 0, cacheHits: 0, sharedRequests: 0, downloads: 0)
-        }
+        let demand = try demandIntervals(start: start, end: end, minutes: demandMinutes)
         let subnets = try groupedRequests(column: "subnet", start: start, end: end).map { SubnetDemand(prefix: $0.0, requests: $0.1) }
         let packageRequests = try groupedRequests(column: "filename", start: start, end: end)
         let index = Dictionary(uniqueKeysWithValues: (inventory?.packages ?? []).map { ($0.filename, $0.sizeBytes) })
@@ -359,6 +352,65 @@ public final class ObservabilityStore: @unchecked Sendable {
                                    links: network.links, linkSamples: network.samples, incidents: episodes, serviceReadings: readings,
                                    servedData: try servedData(start: start, end: end), cachedPackageBytes: inventory?.packageBytes,
                                    downloadActivity: try downloadActivity(start: start, end: end, hours: hours))
+    }
+
+    private func demandIntervals(start: Double, end: Double, minutes demandMinutes: Int) throws -> [DemandInterval] {
+        let demandSpan = Double(demandMinutes * 60)
+        let bucketStart = floor(start / demandSpan) * demandSpan
+        let firstMinute = floor(start / 60) * 60
+        let summary = try database.statement("""
+            SELECT CAST((minute - ?) / ? AS INTEGER), sum(requests), sum(local_hits), sum(shared), sum(downloads)
+            FROM demand WHERE minute BETWEEN ? AND ? GROUP BY 1
+            """, [.real(bucketStart), .integer(Int64(demandSpan)), .real(firstMinute), .real(end)])
+        var counts: [Int: DemandInterval] = [:]
+        while try summary.step() {
+            let index = Int(summary.int(0))
+            counts[index] = DemandInterval(time: Date(timeIntervalSince1970: bucketStart + Double(index) * demandSpan),
+                                           requests: Int(summary.int(1)), cacheHits: Int(summary.int(2)),
+                                           sharedRequests: Int(summary.int(3)), downloads: Int(summary.int(4)))
+        }
+        return stride(from: bucketStart, through: end, by: demandSpan).enumerated().map { index, time in
+            counts[index] ?? DemandInterval(time: Date(timeIntervalSince1970: time), requests: 0, cacheHits: 0, sharedRequests: 0, downloads: 0)
+        }
+    }
+
+    public func widgetSnapshot(hours: Int, cacheRoot: String?, current: CacheOperationalStatus?,
+                               now: Date = .now) throws -> WidgetSnapshot {
+        let oneHour = hours == 1
+        let end = now.timeIntervalSince1970
+        let start = end - (oneHour ? 3_600 : 86_400)
+        let demandMinutes = oneHour ? 5 : 60
+        let inventory = cacheRoot.flatMap { cachedInventory(root: $0, at: now) }
+        return try queue.sync {
+            let demand = try demandIntervals(start: start, end: end, minutes: demandMinutes)
+            // Bound the display to the three busiest groups plus a single remainder.
+            let ranked = try groupedRequests(column: "subnet", start: start, end: end)
+            var subnets = ranked.prefix(3).map { SubnetDemand(prefix: $0.0, requests: $0.1) }
+            if ranked.count > 3 {
+                subnets.append(.init(prefix: "Weitere Netze", requests: ranked.dropFirst(3).reduce(0) { $0 + $1.1 }))
+            }
+            let network = try networkDashboard(start: start, end: end, span: demandMinutes * 60)
+            let link = network.links.first { $0.id == "en0" } ?? network.links.first
+            let pressure = try database.statement(
+                "SELECT max(pressure) FROM events WHERE time BETWEEN ? AND ? AND kind = ?",
+                [.real(start), .real(end), .text(EventKind.storage.rawValue)]
+            )
+            _ = try pressure.step()
+            let hasRequests = demand.contains { $0.requests > 0 }
+            let hasCache = cacheRoot != nil
+            let history = try downloadActivity(start: start, end: end, hours: oneHour ? 1 : 24)
+            return WidgetSnapshot(
+                interval: DateInterval(start: Date(timeIntervalSince1970: start), end: now),
+                demandIntervalMinutes: demandMinutes,
+                demand: hasRequests || hasCache ? demand : [],
+                downloadActivity: history, subnets: subnets,
+                link: link, linkSamples: link.flatMap { network.samples[$0.id] } ?? [],
+                dataServed: hasCache || hasRequests ? try servedData(start: start, end: end).total : nil,
+                cachedPackages: inventory?.packageCount, cachedBytes: inventory?.packageBytes,
+                pressure: pressure.optionalInt(0).map(Int.init) ?? (hasCache ? 0 : nil),
+                activeClients: current?.traffic?.activeDownloads, activeJCDS: current?.helper?.activeDownloads
+            )
+        }
     }
 
     private static func activityInterval(hours: Int) -> Int {

@@ -41,19 +41,26 @@ struct BackgroundServicesSection: View {
     @State private var unavailable = false
 
     var body: some View {
-        Section("Hintergrundobjekte") {
-            ForEach(BackgroundServices.services) { service in
-                ServiceStatusRow(title: service == .gateway ? "Gateway" : "Helper", status: statusLabel(status?[service]))
+        GroupBox {
+            DisclosureGroup("Hintergrundobjekte") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(BackgroundServices.services) { service in
+                        ServiceStatusRow(title: service == .gateway ? "Gateway" : "Helper", status: statusLabel(status?[service]))
+                    }
+                    if status?.values.contains(.requiresApproval) == true {
+                        Text("Erlaube «JCDS Asset Cache Services» in den Systemeinstellungen, damit macOS die Dienste im Hintergrund starten kann.")
+                            .foregroundStyle(.secondary)
+                        Button("Anmeldeobjekte öffnen", action: SMAppService.openSystemSettingsLoginItems)
+                    }
+                    if status?.values.contains(.notRegistered) == true || status?.values.contains(.notFound) == true {
+                        Text("Installiere das signierte Paket, um die Hintergrunddienste zu registrieren.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+                .padding(.top, 8)
             }
-            if status?.values.contains(.requiresApproval) == true {
-                Text("Erlaube «JCDS Asset Cache Services» in den Systemeinstellungen, damit macOS die Dienste im Hintergrund starten kann.")
-                    .foregroundStyle(.secondary)
-                Button("Anmeldeobjekte öffnen", action: SMAppService.openSystemSettingsLoginItems)
-            }
-            if status?.values.contains(.notRegistered) == true || status?.values.contains(.notFound) == true {
-                Text("Installiere das signierte Paket, um die Hintergrunddienste zu registrieren.")
-                    .foregroundStyle(.secondary)
-            }
+            .padding(5)
         }
         .task {
             while !Task.isCancelled {

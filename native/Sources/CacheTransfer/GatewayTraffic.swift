@@ -31,7 +31,10 @@ final class GatewayTraffic: Sendable {
         guard request.uri.hasPrefix("/packages/") || request.uri.hasPrefix("/Packages/") else { return nil }
         let package = observations.map { _ in PackageTelemetry(request: request, peer: peer, debug: readDebug()) }
         return MeasuredResponse(headOnly: request.method == .HEAD, hasRange: request.headers["Range"].contains { !$0.isEmpty },
-                                package: package, onDownloadChange: { [self] delta in
+                                package: package, onTransferStart: { [self] result in
+            guard let observations, let package else { return }
+            observations.record(package.startEvent(result: result, debug: package.clientIP != nil && readDebug()))
+        }, onDownloadChange: { [self] delta in
             state.withLock { $0.activeDownloads += delta }
         })
     }
@@ -111,12 +114,16 @@ final class MeasuredResponse: Sendable {
 
     private let state: Mutex<State>
     private let headOnly: Bool
+    private let onTransferStart: @Sendable (Result) -> Void
     private let onDownloadChange: @Sendable (Int) -> Void
     let package: PackageTelemetry?
 
-    init(headOnly: Bool, hasRange: Bool, package: PackageTelemetry? = nil, onDownloadChange: @escaping @Sendable (Int) -> Void = { _ in }) {
+    init(headOnly: Bool, hasRange: Bool, package: PackageTelemetry? = nil,
+         onTransferStart: @escaping @Sendable (Result) -> Void = { _ in },
+         onDownloadChange: @escaping @Sendable (Int) -> Void = { _ in }) {
         self.headOnly = headOnly
         self.package = package
+        self.onTransferStart = onTransferStart
         self.onDownloadChange = onDownloadChange
         state = Mutex(State(result: Result(ranged: hasRange)))
     }
@@ -166,7 +173,13 @@ final class MeasuredResponse: Sendable {
         switch part {
         case .body(let body): state.withLock { $0.result.bytes += Int64(body.readableBytes) }
         case .end: state.withLock { $0.result.endWritten = true }
-        case .head: state.withLock { $0.result.headWritten = true }
+        case .head:
+            let firstHead = state.withLock { state -> Result? in
+                guard !state.result.headWritten else { return nil }
+                state.result.headWritten = true
+                return state.download == .active ? state.result : nil
+            }
+            if let firstHead { onTransferStart(firstHead) }
         }
     }
 }

@@ -40,6 +40,10 @@ else
         CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$team" MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$version" build
 
     /usr/bin/ditto "$PWD/.build/pilot-app/Build/Products/Release/JCDS Cacher.app" "$root/$app"
+    widgets="$root/$app/Contents/PlugIns/CacheWidgets.appex"
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$app_identity" \
+        --entitlements Widgets/CacheWidgets.entitlements "$widgets"
+    /usr/bin/codesign --verify --strict -R="anchor apple generic and identifier \"ch.appfruit.JCDSCacher.Widgets\" and certificate leaf[subject.OU] = \"$team\"" "$widgets"
     broker="$root/$app/Contents/XPCServices/ch.appfruit.jcds-cache.platform.settings-authorization.xpc"
     /usr/bin/install -d -m 0755 "$broker/Contents/MacOS"
     /usr/bin/install -m 0644 Admin/SettingsAuthorization-Info.plist "$broker/Contents/Info.plist"
