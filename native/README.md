@@ -41,7 +41,7 @@ scripts/build-pilot-pkg.sh "$VERSION" "$TEAM_ID" "$APP_IDENTITY" \
   "$INSTALLER_IDENTITY" "$OUTPUT_DIR"
 ```
 
-The script signs the app, nested services, settings authorisation broker, CLI and installer. With `JCDS_NOTARY_PROFILE` set, it submits the app and PKG to Apple separately, staples both tickets and assesses the PKG with Gatekeeper. If the app is already stapled, pass it via `JCDS_NOTARIZED_APP`. Without a notary profile the outer package is only signed.
+The script signs the app, embedded widget extension, nested services, settings authorisation broker, CLI and installer. With `JCDS_NOTARY_PROFILE` set, it submits the app and PKG to Apple separately, staples both tickets and assesses the PKG with Gatekeeper. If the app is already stapled, pass it via `JCDS_NOTARIZED_APP`. Without a notary profile the outer package is only signed.
 
 The installer receipt ID is `ch.appfruit.JCDSAssetCache`. The app bundle ID is `ch.appfruit.JCDSCacher`. The background service IDs remain `ch.appfruit.jcds-cache.platform.gateway` and `ch.appfruit.jcds-cache.platform.helper`. The installer refreshes their registration for the new bundle. Before reverting to a legacy version with a different service layout, unregister the current jobs from an administrator’s graphical session.
 

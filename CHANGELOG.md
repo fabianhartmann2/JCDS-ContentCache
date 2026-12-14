@@ -14,7 +14,7 @@ This file tracks changes administrators can see or act on.
 ### Changed
 
 - Show HTTPS status and package delivery in an interactive Services diagram, with pause controls under Gateway and a package-management shortcut under Local Cache.
-- Show the last Jamf Pro package API result and token use from regular downloads, without adding health checks.
+- Show the last Jamf Pro package API result and token use recorded during a cache fill.
 
 ## [0.5.37-rc.1] - 2026-12-14
 

@@ -1,6 +1,6 @@
 ---
 title: "Monitoring and logging"
-description: "Inspect cache activity, read Unified Logs, and deliver HTTPS metrics and webhooks."
+description: "Inspect package transfers, add desktop widgets, and use Unified Log, HTTPS metrics, and webhooks."
 ---
 
 ## App and Unified Log
@@ -9,18 +9,37 @@ description: "Inspect cache activity, read Unified Logs, and deliver HTTPS metri
 
 The service status and the last successful measurements refresh appear separately. If a refresh fails, the app marks the last result for that time range as stale. Click a chart to pin a sample, or move keyboard focus to the chart and use the left and right arrow keys. Press Escape to clear the selection. In **Measurements → Packages**, turn on **Only cached packages (Nur Pakete im Cache)** to limit the table to the current cache inventory.
 
-In **Events**, click **Live** to pause automatic updates and click **Paused (Pausiert)** to resume them. Selecting an event or loading older entries also pauses updates so you can inspect them. **Clear filters (Filter zurücksetzen)** clears the event type, severity, and search text while keeping the selected time range.
+## Follow package transfers in Events
 
-Package events log under `ch.appfruit.jcds-cache.events`. Start, activation and webhook failures use `ch.appfruit.jcds-cache.platform`. Enable `metricsDebugMode` only where you need to see full client IPs in new diagnostic events. The normal app view uses the source subnet. The HTTPS metrics response is aggregated unless the explicit `full` inventory mode is configured.
+In 0.5.39 or later, open **Events** and filter by **Package request (Paketabruf)**. **Paketübertragung gestartet** appears when the gateway starts delivering a package to a client, including a local hit or a shared download. The row shows the package name, source, and HTTP status. A separate event records the outcome and bytes transferred when delivery ends. Each request contributes to the totals once, when the gateway records its outcome.
 
+During a cache fill, the helper also records **JCDS-Download gestartet** under **JCDS download (JCDS-Download)**. Several client transfers can share that one fetch.
 
+![Events filtered to package requests, with a local-cache transfer start selected](../../../assets/events.png)
 
-![Events view with package request results and source details](../../../assets/events.png)
+Click **Live** to pause the feed or **Paused (Pausiert)** to resume it. Selecting an event or loading older entries pauses the feed while you inspect it. Use **Clear filters (Filter zurücksetzen)** to reset the event type, severity, and search while keeping your time range.
+
+Package events use the `ch.appfruit.jcds-cache.events` subsystem in Unified Log. Service startup, activation, and webhook failures use `ch.appfruit.jcds-cache.platform`. Event details show the source subnet. To see full client IPs in new events, enable `metricsDebugMode` where you need that diagnostic detail. [Observability settings](../reference/configuration.mdx#metrics-and-logs)
 
 ```bash
 log show --last 15m --predicate 'subsystem == "ch.appfruit.jcds-cache.events"'
 log show --last 15m --predicate 'subsystem == "ch.appfruit.jcds-cache.platform"'
 ```
+
+## Desktop widgets
+
+With JCDS Asset Cache 0.5.39 or later installed, Control-click the desktop on the cache Mac and choose **Edit Widgets**. Search for **JCDS Asset Cache** and add either widget. [Add widgets in macOS](https://support.apple.com/en-au/guide/mac-help/mchl52be5da5/mac)
+
+| Widget | What it shows |
+| --- | --- |
+| **Cache-Messwert** | One metric in a small widget. Choose data served, cache hit rate, cache pressure, cached package count, package requests, cache size, or downloads to clients. |
+| **Cache-Diagramm** | A medium or large chart. Choose package requests, ongoing downloads, network utilization, or requests by source subnet. Large widgets include summary values. |
+
+To change a widget, Control-click it and choose **Edit Widget**. Select the metric or chart and choose **1 Std.** or **24 Std.** for historical data. You can add multiple widgets with different selections. Charts use the same series labels and colors as the app.
+
+![Metric and chart widgets in dark mode, including stale and unavailable data states](../../../assets/widgets.png)
+
+The widgets read aggregate metrics from the local gateway while the admin app is closed. **Stand** shows when the data was last read. **Veraltet** marks a stale snapshot, and **Dienst nicht erreichbar** indicates a failed connection to the gateway. For current transfer counts during a test, open **Overview (Übersicht)**. [How WidgetKit schedules refreshes](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## Cache pressure
 

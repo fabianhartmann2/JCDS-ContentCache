@@ -3,17 +3,24 @@ title: "Operate the cache"
 description: "Check services, manage cached packages, pause the gateway, rotate credentials, or retire a cache Mac."
 ---
 
+## Follow delivery in Services
+
+Open **Services (Dienste)** and read the HTTPS status at the top. Click it to open the gateway details, where you can see the active endpoint, certificate validity, and any TLS warning. Select a station in the diagram to see the state of that part of delivery.
+
+![Services view with the HTTPS status, package delivery flow, and selected gateway controls](../../../assets/services.png)
+
+- **Managed Macs (Verwaltete Macs)** shows package transfers to clients. **Local cache (Lokaler Cache)** shows the package count, stored size, and free space when available. Select **Manage packages (Pakete verwalten)** to open the filtered inventory.
+- **Helper** shows reachability, active fills, and queued fills. **Technical details (Technische Details)** shows the limit for concurrent cache fills from JCDS.
+- **Jamf Pro API** shows the most recent catalog or signed package URL request from a cache fill, with its result, timestamp, and token use. Normal package requests supply this status. It starts fresh when the helper restarts.
+- **Jamf Cloud (JCDS)** shows the number of active upstream package downloads when that measurement is available.
+
 ## Check background services
 
-Open **Services (Dienste)** to check the runtime status of the gateway and helper, and the macOS authorization status of their background items. A background item can be allowed while its service is unavailable. Check both rows before changing configuration.
-
-![Services view with separate gateway and helper statuses](../../../assets/services.png)
-
-The services are registered by the installer and can run independently of the app window. For planned maintenance, pause the gateway from the app or from MDM. For unexpected failures, follow [troubleshooting](troubleshooting.md) before restarting or replacing services.
+Expand **Background items (Hintergrundobjekte)** in Services to check macOS approval for the gateway and helper. A background item can be allowed while the corresponding service is unavailable. Use the diagram to check reachability, then follow the startup checks for any service that failed to start. [Troubleshooting](troubleshooting.md)
 
 ## Pause or resume the gateway
 
-Open **Services (Dienste) → Operation (Betrieb)**. Below **Gateway**, choose **Pause cache (Cache pausieren …)** and confirm. The gateway stops accepting new HTTPS connections and gives existing requests up to 30 seconds to finish. Overview and Services show the drain and pause states. The pause survives app and service restarts. Choose **Resume cache (Cache fortsetzen)** to reopen the listener, then verify from a client.
+Open **Services (Dienste)** and select **Gateway** in the diagram. Choose **Pause cache (Cache pausieren …)** and confirm. The gateway stops accepting new HTTPS connections and gives existing requests up to 30 seconds to finish. Overview and Services show the drain and pause states. The pause survives app and service restarts. Choose **Resume cache (Cache fortsetzen)** to reopen the listener, then verify from a client.
 
 To manage the pause remotely, set the Boolean `gatewayPaused` through MDM. A forced `true` pauses the gateway. A forced `false` permits it to run. Either value locks the local control. Removing the managed key restores the last local choice.
 
@@ -21,7 +28,7 @@ Package delivery and the health and metrics URLs share the HTTPS listener. The l
 
 ## Manage cache storage
 
-- Use **Measurements (Messwerte) → Packages (Pakete)** to inspect package counts, sizes, and cached entries. Select a package for details. Use the app’s removal action when you need to invalidate a cached copy. This requires administrator authorization and leaves JCDS content intact. An active reader can prevent removal. The gateway checks its published cache before consulting Jamf. If a package changes upstream, use a new filename or remove the cached copy before requesting the same filename again.
+- Open **Measurements (Messwerte) → Packages (Pakete)** to inspect package counts, sizes, and cached entries. The **Manage packages (Pakete verwalten)** shortcut in Services opens the same view with **Only cached packages (Nur Pakete im Cache)** selected. Select a package for details. Use the app’s removal action when you need to invalidate a cached copy. This requires administrator authorization and leaves JCDS content intact. An active reader can prevent removal. The gateway checks its published cache before consulting Jamf. If a package changes upstream, use a new filename or remove the cached copy before requesting the same filename again.
 
 ![Package inventory with cached packages, sizes, and activity](../../../assets/packages.png)
 - Keep free disk space above the configured reserve. Account for concurrent fills and for other uses of the volume. If a quota is configured, it limits cache storage in addition to the free-space reserve. The cache can evict older entries when it needs space and can reject a fill if it cannot reserve enough.
