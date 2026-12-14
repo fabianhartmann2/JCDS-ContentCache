@@ -21,6 +21,15 @@ private enum Destination: String, CaseIterable, Identifiable {
 
 struct MonitorView: View {
     let model: LiveMeasurements
+    let preferences: AdminPreferences
+    @Bindable var navigation: AdminNavigation
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage("setupAssistantDeferred") private var setupDeferred = false
+    @AppStorage("setupAssistantCompletedConfiguration") private var completedConfiguration = ""
+    @AppStorage("setupAssistantVerifiedClient") private var verifiedClient = ""
+    @AppStorage("setupAssistantAcceptedBootstrap") private var acceptedBootstrap = ""
+    @State private var consideredFirstRun = false
+    @State private var settingsAfterSetup: PreferencePane?
     @State private var destination: Destination? = .overview
     @State private var range = ObservationRange.day
 
@@ -44,7 +53,9 @@ struct MonitorView: View {
                 .padding(14)
             }
         } detail: {
-            MonitorDetail(destination: destination ?? .overview, model: model, range: range)
+            MonitorDetail(destination: destination ?? .overview, model: model, range: range,
+                          setupAction: setupAction, showSettings: showSettings,
+                          showServices: { destination = .services })
                 .navigationTitle((destination ?? .overview).rawValue)
                 .toolbar {
                     if destination != .services {
@@ -58,6 +69,45 @@ struct MonitorView: View {
                     }
                 }
         }
+        .onChange(of: setupEvidence.initialSetupNeeded, initial: true) { _, needed in
+            guard !consideredFirstRun, let needed else { return }
+            consideredFirstRun = true
+            if needed && !setupDeferred && completedConfiguration.isEmpty {
+                navigation.openSetup()
+            }
+        }
+        .sheet(isPresented: $navigation.showsSetup, onDismiss: {
+            if let pane = settingsAfterSetup {
+                settingsAfterSetup = nil
+                showSettings(pane)
+            }
+        }) {
+            SetupAssistant(monitor: model, preferences: preferences, requestedStep: navigation.requestedStep,
+                           showServices: {
+                               destination = .services
+                               navigation.showsSetup = false
+                           }, showSettings: { pane, step in
+                               navigation.settingsReturnStep = step
+                               settingsAfterSetup = pane
+                               navigation.showsSetup = false
+                           }, dismiss: { navigation.showsSetup = false })
+        }
+    }
+
+    private var setupEvidence: SetupEvidence { SetupEvidence(gateway: model.gateway, helper: model.helper) }
+
+    private var setupAction: SetupAction? {
+        guard model.state != .loading, setupEvidence.configurationID != completedConfiguration else { return nil }
+        let allowBootstrap = setupEvidence.configurationID == acceptedBootstrap
+        if setupEvidence.clientTestAvailable(allowBootstrap: allowBootstrap) && setupEvidence.configurationID != verifiedClient {
+            return SetupAction(title: "Client-Test öffnen") { navigation.openSetup(at: .client) }
+        }
+        return SetupAction(title: "Einrichtung öffnen") { navigation.openSetup() }
+    }
+
+    private func showSettings(_ pane: PreferencePane) {
+        navigation.settingsPane = pane
+        openSettings()
     }
 
     private var rangePicker: some View {
@@ -67,14 +117,54 @@ struct MonitorView: View {
     }
 }
 
+private struct SetupAction {
+    let title: String
+    let perform: () -> Void
+}
+
 private struct MonitorDetail: View {
     let destination: Destination
     let model: LiveMeasurements
     let range: ObservationRange
+    let setupAction: SetupAction?
+    let showSettings: (PreferencePane) -> Void
+    let showServices: () -> Void
+
+    private var history: LiveMeasurements.History? {
+        guard let history = model.historySnapshot, history.range == range else { return nil }
+        return history
+    }
+
+    private var action: SetupAction? {
+        guard model.state != .loading else { return nil }
+        switch model.state {
+        case .paused, .draining: return SetupAction(title: "Dienste öffnen", perform: showServices)
+        default: break
+        }
+        if model.gateway == nil || model.helper == nil || model.gateway?.helperReachable == false {
+            return SetupAction(title: "Dienste öffnen", perform: showServices)
+        }
+        let settings = model.helper?.settings
+        let tls = model.gateway?.tlsIdentity
+        let invalidTLS = !Set([CacheSetting.gatewayHostname, .tlsSANs, .tlsCertificateSHA256, .tlsCertificateBundlePEMBase64]
+            .map(\.rawValue)).isDisjoint(with: settings?.invalidKeys ?? [])
+        let setup = SetupEvidence(gateway: model.gateway, helper: model.helper)
+        let needsJamf = settings != nil && !setup.jamfConfigured
+        if model.tlsWarning != nil || invalidTLS || (tls?.change != nil && !needsJamf) {
+            return SetupAction(title: "TLS-Einstellungen öffnen") { showSettings(.tls) }
+        }
+        if model.state == .unconfigured || needsJamf {
+            return SetupAction(title: "Jamf-Einstellungen öffnen") { showSettings(.jamf) }
+        }
+        if model.state == .activationFailed || model.state == .notReady {
+            return SetupAction(title: "Dienste öffnen", perform: showServices)
+        }
+        return nil
+    }
 
     var body: some View {
         if destination == .services {
-            ServicesView(model: model)
+            ServicesView(model: model, showTLS: { showSettings(.tls) })
         } else if let issue = model.cacheFolderIssue, destination != .events {
             ContentUnavailableView {
                 Label("Cache-Ordner blockiert den Start", systemImage: "folder.badge.gearshape")
@@ -85,78 +175,95 @@ private struct MonitorDetail: View {
             }
         } else if destination == .events {
             EventBrowser(team: model.team, hours: range.hours, debugMode: model.debugEnabled)
-        } else if model.latest != nil || model.observations != nil || model.gateway?.gatewayAvailability != nil {
-            dashboard
-                .task(id: range) { await model.pollObservations(range) }
         } else {
-            MonitorPlaceholder(state: model.state)
+            VStack(alignment: .leading, spacing: 0) {
+                if model.gateway != nil || history != nil {
+                    if let action {
+                        let helperUnavailable = model.gateway != nil &&
+                            (model.helper == nil || model.gateway?.helperReachable == false)
+                        let message = if helperUnavailable {
+                            "Helper nicht erreichbar"
+                        } else if action.title == "TLS-Einstellungen öffnen", let warning = model.tlsWarning {
+                            warning.detail
+                        } else {
+                            model.state.title
+                        }
+                        notice(message, action: action)
+                    }
+                    if destination == .overview, let setupAction {
+                        notice("Ersteinrichtung", action: setupAction)
+                    }
+                    dashboard
+                } else {
+                    placeholder
+                }
+            }
+            .task(id: range) { await model.pollObservations(range) }
         }
+    }
+
+    private func notice(_ title: String, action: SetupAction) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button(action.title, action: action.perform)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 8)
+        .background(.quaternary.opacity(0.25))
     }
 
     @ViewBuilder private var dashboard: some View {
-        if let snapshot = model.observations {
-            switch destination {
-            case .overview:
-                ObservabilityOverview(snapshot: snapshot, state: model.state,
+        if let history {
+            let freshness = DataFreshness(updated: history.receivedAt,
+                                          stale: model.failedRange == range || model.gateway == nil)
+            if destination == .overview {
+                ObservabilityOverview(snapshot: history.snapshot, state: model.state, freshness: freshness,
                                       activeClientDownloads: model.gateway?.cache?.traffic?.activeDownloads,
                                       activeJCDSDownloads: model.gateway?.cache?.helper?.activeDownloads)
-            case .measurements:
-                if let sample = model.latest {
-                    ObservationMeasurements(snapshot: snapshot, model: model, latest: sample, range: range)
-                } else {
-                    MonitorPlaceholder(state: model.state)
-                }
-            default: EmptyView()
+            } else {
+                ObservationMeasurements(snapshot: history.snapshot, model: model, latest: model.latest, range: range,
+                                        freshness: freshness)
             }
-        } else if model.observationsUnavailable {
-            ContentUnavailableView("Messwertverlauf nicht verfügbar", systemImage: "chart.xyaxis.line")
-        } else {
-            ProgressView("Messwertverlauf wird geladen")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-}
-
-struct StaleDataNotice: View {
-    var body: some View {
-        Label("Der Verlauf zeigt die zuletzt empfangenen Messwerte.", systemImage: "clock.badge.exclamationmark")
-            .foregroundStyle(.secondary).font(.callout)
-    }
-}
-
-private struct MonitorPlaceholder: View {
-    let state: FeedState
-
-    var body: some View {
-        switch state {
-        case .loading, .applyingSettings:
-            ProgressView(state.title)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .unconfigured, .activationFailed:
+        } else if model.failedRange == range {
             ContentUnavailableView {
-                Label(state.title, systemImage: "gearshape")
+                Label("Messwertverlauf nicht verfügbar", systemImage: "chart.xyaxis.line")
             } description: {
-                if state == .unconfigured {
-                    Text("Hinterlege die Jamf-Konfiguration und das Client-Secret. Das Gateway bereitet seine TLS-Identität automatisch vor.")
-                } else {
-                    Text("In den Einstellungen findest du den Status der Aktivierung und der Konfigurationsprofile.")
-                }
+                Text("Für «\(range.rawValue)» konnten keine Messwerte geladen werden.")
             } actions: {
-                SettingsLink { Text("Einstellungen öffnen") }
+                Button("Erneut versuchen") { Task { await model.refreshObservations(range) } }
             }
-        default:
-            ContentUnavailableView(
-                state.title, systemImage: "chart.xyaxis.line",
-                description: Text("Unter «Dienste» kannst du Gateway und Helper prüfen.")
-            )
+        } else {
+            ProgressView("Messwerte für «\(range.rawValue)» werden geladen")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+
+    @ViewBuilder private var placeholder: some View {
+        if model.state == .loading || model.state == .applyingSettings {
+            ProgressView(model.state.title).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView {
+                Label(model.state.title, systemImage: "chart.xyaxis.line")
+            } actions: {
+                if let action { Button(action.title, action: action.perform) }
+                if destination == .overview, let setupAction {
+                    Button(setupAction.title, action: setupAction.perform)
+                }
+            }
+        }
+    }
+}
+
+struct DataFreshness {
+    let updated: Date
+    let stale: Bool
 }
 
 struct MonitorHeading: View {
     let title: String
     let state: FeedState
-    let updated: Date
+    let freshness: DataFreshness
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -164,12 +271,22 @@ struct MonitorHeading: View {
             Spacer(minLength: 12)
             VStack(alignment: .leading, spacing: 4) {
                 Label {
-                    Text(state.title)
+                    Text("Dienst: \(state.title)")
                 } icon: {
-                    Image(systemName: state == .live ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(state == .live ? Color.green : Color.orange)
+                    Image(systemName: state.statusStyle.symbol)
+                        .foregroundStyle(state.statusStyle.color)
+                        .accessibilityHidden(true)
                 }
-                Text("Stand \(updated, format: .monitorTime)").foregroundStyle(.secondary)
+                if freshness.stale {
+                    Label {
+                        Text("Messwerte: veraltet · zuletzt geladen \(freshness.updated, format: .observabilityDateTime)")
+                    } icon: {
+                        Image(systemName: "clock.badge.exclamationmark").foregroundStyle(.orange).accessibilityHidden(true)
+                    }
+                } else {
+                    Text("Messwerte: zuletzt geladen \(freshness.updated, format: .monitorTime)")
+                        .foregroundStyle(.secondary)
+                }
             }
             .font(.callout)
         }
@@ -278,7 +395,7 @@ private struct HistoryPanel: View {
     let results: [ResultInterval]
     let range: TimeRange
     var trafficObservedAt: Date? = nil
-    @State private var selected: Date?
+    @State private var selection = ChartIntervalSelection()
     @State private var showsTable = false
 
     private var points: [MetricSample] {
@@ -313,16 +430,29 @@ private struct HistoryPanel: View {
             } else {
                 MetricPlot(kind: kind, points: points, results: results, range: range,
                            endTime: kind == .results ? trafficObservedAt ?? .now : points.last?.time ?? .now,
-                           selected: $selected)
+                           selection: $selection, readout: readout)
                     .frame(height: 218)
                     .accessibilityLabel(kind.title)
-                    .accessibilityHint("In der Tabellenansicht sind die Stichproben als Zeilen verfügbar.")
                 PlotLegend(kind: kind)
-                PlotReadout(kind: kind, points: points, results: results, selection: selected)
+                ChartIntervalReadout(text: readout, pinned: selection.pinned != nil)
             }
         }
-        .onChange(of: kind) { selected = nil }
-        .onChange(of: range) { selected = nil }
+        .onChange(of: kind) { selection = ChartIntervalSelection() }
+        .onChange(of: range) { selection = ChartIntervalSelection() }
+        .onChange(of: showsTable) { selection = ChartIntervalSelection() }
+    }
+
+    private var readout: String? {
+        guard let time = selection.time else { return nil }
+        if let item = results.first(where: { $0.midpoint == time }) {
+            return "Bis \(item.end.formatted(.monitorTime)) · \(item.requests) Abrufe · \(item.localHits) Cache-Treffer · \(item.failed) fehlgeschlagen"
+        }
+        guard let point = points.first(where: { $0.time == time }) else { return nil }
+        let stamp = point.time.formatted(.observabilityDateTime)
+        if kind == .load, let fill = point.fill {
+            return "\(stamp) · \(fill.active) aktiv · \(fill.queued) wartend · Limit \(fill.maxConcurrentFills?.formatted() ?? "—")"
+        }
+        return "\(stamp) · \(displayGiB(point.availableGiB)) frei · Reserve \(displayGiB(MetricSample.gibibytes(point.minimumFreeBytes)))"
     }
 
     private var title: some View {
@@ -352,13 +482,14 @@ private struct MetricPlot: View {
     let results: [ResultInterval]
     let range: TimeRange
     let endTime: Date
-    @Binding var selected: Date?
+    @Binding var selection: ChartIntervalSelection
+    let readout: String?
 
     var body: some View {
         Chart {
             ForEach(points) { point in pointMarks(point) }
             ForEach(results) { interval in
-                let midpoint = interval.start.addingTimeInterval(interval.end.timeIntervalSince(interval.start) / 2)
+                let midpoint = interval.midpoint
                 BarMark(x: .value("Intervall", midpoint), y: .value("Abrufe", interval.requests), width: .fixed(12))
                     .foregroundStyle(Color.blue)
                     .accessibilityLabel("Paketabrufe")
@@ -367,13 +498,12 @@ private struct MetricPlot: View {
                     .foregroundStyle(Color.orange)
                     .accessibilityLabel("Cache-Treffer")
             }
-            if let selected {
-                RuleMark(x: .value("Auswahl", selected))
+            if let time = selection.time {
+                RuleMark(x: .value("Auswahl", time))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
         }
-        .chartXSelection(value: $selected)
         .chartXScale(domain: endTime.addingTimeInterval(-Double(range.hours * 3_600))...endTime,
                      range: .plotDimension(startPadding: 14, endPadding: 32))
         .chartXAxis {
@@ -387,6 +517,9 @@ private struct MetricPlot: View {
             }
         }
         .chartYAxis { AxisMarks(position: .leading) }
+        .modifier(ChartIntervalInteraction(selection: $selection,
+                                           times: kind == .results ? results.map(\.midpoint) : points.map(\.time),
+                                           readout: readout))
     }
 
     @ChartContentBuilder
@@ -446,32 +579,8 @@ private struct PlotLegend: View {
     }
 }
 
-private struct PlotReadout: View {
-    let kind: MetricKind
-    let points: [MetricSample]
-    let results: [ResultInterval]
-    let selection: Date?
-
-    var body: some View {
-        if kind == .results, let item = results.min(by: { distance($0.end) < distance($1.end) }) {
-            Text("Intervall bis \(item.end, format: .monitorTime) · \(item.requests) Abrufe · \(item.localHits) Cache-Treffer · \(item.failed) fehlgeschlagen")
-                .font(.callout)
-        } else if let point = points.min(by: { distance($0.time) < distance($1.time) }) {
-            HStack {
-                Text(point.time, format: .monitorTime)
-                if kind == .load, let fill = point.fill {
-                    Text("\(fill.active) aktiv · \(fill.queued) wartend")
-                } else {
-                    Text("\(displayGiB(point.availableGiB)) frei")
-                }
-            }
-            .font(.callout)
-        }
-    }
-
-    private func distance(_ time: Date) -> TimeInterval {
-        abs(time.timeIntervalSince(selection ?? .distantFuture))
-    }
+private extension ResultInterval {
+    var midpoint: Date { start.addingTimeInterval(end.timeIntervalSince(start) / 2) }
 }
 
 private struct MetricTable: View {
@@ -579,8 +688,22 @@ private struct CacheFolderRepairControls: View {
     }
 }
 
+private extension FeedState {
+    var statusStyle: ServiceStateLabel.State {
+        switch self {
+        case .live: .available
+        case .httpsUnavailable, .expired: .blocked
+        case .paused: .paused
+        case .loading, .empty, .applyingSettings: .waiting
+        default: .warning
+        }
+    }
+}
+
 private struct ServicesView: View {
     let model: LiveMeasurements
+    let showTLS: () -> Void
+    @State private var confirmPause = false
 
     var body: some View {
         Form {
@@ -591,16 +714,24 @@ private struct ServicesView: View {
                 }
             }
             Section("Betrieb") {
-                LabeledContent {
-                    gatewayState
-                } label: {
-                    Label("Gateway", systemImage: "network")
+                ServiceStatusRow(title: "Gateway", icon: "network", status: gatewayState)
+                gatewayPauseControls
+                if let warning = model.tlsWarning {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label {
+                            Text(warning == .bootstrap ? "Für den regulären Betrieb ein signiertes Serverzertifikat einrichten."
+                                 : warning.detail)
+                        } icon: {
+                            Image(systemName: warning.blocksHTTPS ? "xmark.circle" : "exclamationmark.triangle")
+                                .foregroundStyle(warning.blocksHTTPS ? Color.red : Color.orange)
+                                .accessibilityHidden(true)
+                        }
+                        Button("TLS-Einstellungen öffnen", action: showTLS)
+                            .buttonStyle(.link)
+                    }
+                    .font(.callout)
                 }
-                LabeledContent {
-                    helperState
-                } label: {
-                    Label("Helper", systemImage: "arrow.down.to.line")
-                }
+                ServiceStatusRow(title: "Helper", icon: "arrow.down.to.line", status: helperState)
 
                 if model.gateway != nil || model.helper != nil {
                     DisclosureGroup("Technische Details") {
@@ -613,24 +744,43 @@ private struct ServicesView: View {
         .formStyle(.grouped)
     }
 
+    @ViewBuilder private var gatewayPauseControls: some View {
+        if let policy = model.gatewayPause {
+            if policy.isManaged {
+                Label("Pause durch MDM verwaltet", systemImage: "lock")
+                    .foregroundStyle(.secondary)
+                if policy.managedPaused == nil {
+                    Text("Der verwaltete Wert für die Pause ist ungültig.").foregroundStyle(.orange)
+                }
+            } else {
+                HStack {
+                    if policy.isPaused {
+                        Button("Cache fortsetzen") { Task { await model.setGatewayPaused(false) } }
+                    } else {
+                        Button("Cache pausieren …") { confirmPause = true }
+                    }
+                    if model.updatingGatewayPause {
+                        ProgressView().controlSize(.small).accessibilityLabel("Cache-Status wird geändert")
+                    }
+                }
+                .disabled(!model.canChangeGatewayPause)
+                .alert("Cache pausieren?", isPresented: $confirmPause) {
+                    Button("Abbrechen", role: .cancel) {}
+                    Button("Cache pausieren") { Task { await model.setGatewayPaused(true) } }
+                } message: {
+                    Text("Der Cache nimmt keine neuen HTTPS-Anfragen mehr an. Laufende Anfragen erhalten bis zu 30 Sekunden zum Abschliessen. Die Pause bleibt bis zum Fortsetzen aktiv.")
+                }
+            }
+        }
+        if let message = model.gatewayPauseMessage {
+            Text(message).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
     private var gatewayState: ServiceStateLabel {
         guard let gateway = model.gateway else { return unavailableState }
-        switch gateway.gatewayAvailability {
-        case .draining: return ServiceStateLabel("MDM-Pause · Downloads laufen aus", .warning)
-        case .paused: return ServiceStateLabel("Durch MDM pausiert", .paused)
-        case .expired: return ServiceStateLabel("Zertifikat abgelaufen", .warning)
-        case nil: break
-        }
         if gateway.cacheFolderIssue != nil { return ServiceStateLabel("Start blockiert", .warning) }
-        if let status = gateway.cache {
-            return status.ready ? ServiceStateLabel("Bereit", .available) : ServiceStateLabel("Nicht bereit", .warning)
-        }
-        return switch model.state {
-        case .applyingSettings: ServiceStateLabel("Wird eingerichtet …", .waiting)
-        case .activationFailed: ServiceStateLabel("Aktivierung fehlgeschlagen", .warning)
-        case .unconfigured: ServiceStateLabel("Einrichtung nötig", .warning)
-        default: ServiceStateLabel("Erreichbar · HTTPS noch nicht bereit", .waiting)
-        }
+        return ServiceStateLabel(LocalizedStringKey(model.state.title), model.state.statusStyle)
     }
 
     private var helperState: ServiceStateLabel {

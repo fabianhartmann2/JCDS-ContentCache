@@ -211,7 +211,16 @@ final class AdminPreferences {
     private(set) var reachable = false
     private(set) var saving = false
     private(set) var testingJamf = false
-    private(set) var jamfTestResult: JamfAuthenticationResult?
+    private var authentication: (context: [CacheSettingValue?], source: CacheSettingsSnapshot.CredentialSource,
+                                 result: JamfAuthenticationResult)?
+    var jamfTestResult: JamfAuthenticationResult? {
+        guard let authentication, authentication.context == jamfConnectionContext,
+              authentication.source == current?.credentialSource else { return nil }
+        return authentication.result
+    }
+    private(set) var checkingDistributionPoints = false
+    private(set) var distributionPointReport: JamfDistributionPointReport?
+    private(set) var distributionPointProblem: JamfDistributionPointReport.Problem?
     private var baseline: [String: CacheSettingValue]?
     private var submitted: CacheSettingsChange?
 
@@ -237,7 +246,7 @@ final class AdminPreferences {
     }
 
     func set(_ key: CacheSetting, to value: String) {
-        if Self.jamfConnectionFields.contains(key) { jamfTestResult = nil }
+        if Self.jamfConnectionFields.contains(key) { authentication = nil }
         guard !isForced(key), let current else { return }
         if baseline == nil { baseline = current.local }
         reset.remove(key)
@@ -247,7 +256,7 @@ final class AdminPreferences {
     }
 
     func useDefault(_ key: CacheSetting) {
-        if Self.jamfConnectionFields.contains(key) { jamfTestResult = nil }
+        if Self.jamfConnectionFields.contains(key) { authentication = nil }
         guard !isForced(key), let current else { return }
         if baseline == nil { baseline = current.local }
         draft[key] = nil
@@ -310,28 +319,88 @@ final class AdminPreferences {
 
     private static let jamfConnectionFields: Set<CacheSetting> = [.jamfBaseURL, .jamfClientID, .jamfTokenPath]
 
+    private var jamfConnectionContext: [CacheSettingValue?] {
+        Self.jamfConnectionFields.sorted { $0.rawValue < $1.rawValue }.flatMap { key in
+            [current?.active[key.rawValue], current?.local[key.rawValue], current?.managed[key.rawValue]]
+        }
+    }
+
+    var hasUnsavedJamfConnectionSettings: Bool { !edited.isDisjoint(with: Self.jamfConnectionFields) }
+
     var canTestJamf: Bool {
         reachable && !saving && !testingJamf && current?.phase != .applying
-            && edited.isDisjoint(with: Self.jamfConnectionFields)
+            && !hasUnsavedJamfConnectionSettings
             && !displayed(.jamfBaseURL).isEmpty && !displayed(.jamfClientID).isEmpty
     }
 
     func testJamf() async {
-        guard canTestJamf else { return }
+        guard canTestJamf, let source = current?.credentialSource else { return }
+        let context = jamfConnectionContext
         testingJamf = true
-        jamfTestResult = nil
+        authentication = nil
         defer { testingJamf = false }
-        jamfTestResult = (try? await StatusClient.testJamfAuthentication(team: team)) ?? .unavailable
+        let result = (try? await StatusClient.testJamfAuthentication(team: team)) ?? .unavailable
+        guard !Task.isCancelled, context == jamfConnectionContext, source == current?.credentialSource,
+              !hasUnsavedJamfConnectionSettings else { return }
+        authentication = (context, source, result)
+    }
+
+    private static let distributionPointFields: [CacheSetting] = [
+        .jamfBaseURL, .jamfClientID, .jamfTokenPath, .gatewayHostname, .tlsSANs, .listenPort
+    ]
+
+    private var distributionPointContext: [CacheSettingValue?] {
+        Self.distributionPointFields.flatMap { key in
+            [current?.active[key.rawValue], current?.local[key.rawValue], current?.managed[key.rawValue]]
+        }
+    }
+
+    var hasDistributionPointNames: Bool {
+        !displayed(.gatewayHostname).isEmpty || !displayed(.tlsSANs).isEmpty ||
+            current?.active[CacheSetting.gatewayHostname.rawValue]?.string?.isEmpty == false ||
+            current?.active[CacheSetting.tlsSANs.rawValue]?.strings?.isEmpty == false
+    }
+
+    var hasUnsavedDistributionPointSettings: Bool {
+        !edited.isDisjoint(with: Self.distributionPointFields)
+    }
+
+    var canCheckDistributionPoints: Bool {
+        canTestJamf && hasDistributionPointNames && !hasUnsavedDistributionPointSettings && !checkingDistributionPoints
+    }
+
+    func checkDistributionPoints() async {
+        guard canCheckDistributionPoints else { return }
+        let context = distributionPointContext
+        checkingDistributionPoints = true
+        distributionPointProblem = nil
+        defer { checkingDistributionPoints = false }
+        let report: JamfDistributionPointReport
+        do {
+            report = try await StatusClient.inspectJamfDistributionPoints(team: team)
+        } catch PlatformError.timeout {
+            report = JamfDistributionPointReport(problem: .timeout)
+        } catch {
+            report = JamfDistributionPointReport(problem: .unavailable)
+        }
+        guard !Task.isCancelled, context == distributionPointContext else { return }
+        if let problem = report.problem {
+            distributionPointProblem = problem
+        } else {
+            distributionPointReport = report
+        }
     }
 
     func saveSecret(_ secret: Data, account: String) async {
-        jamfTestResult = nil
+        authentication = nil
         guard reachable, !saving, !credentialIsManaged else { return }
         saving = true
         message = nil
         defer { saving = false }
         do {
             try await CacheSettingsClient.requestJamfSecret(secret, account: account, team: team)
+            distributionPointReport = nil
+            distributionPointProblem = nil
             await refresh()
             message = "Client-Secret im Systemschlüsselbund gespeichert"
         } catch {
@@ -379,7 +448,12 @@ final class AdminPreferences {
             return
         }
         reachable = true
+        let previousDistributionPointContext = distributionPointContext
         current = snapshot
+        if distributionPointContext != previousDistributionPointContext {
+            distributionPointReport = nil
+            distributionPointProblem = nil
+        }
         if let submitted, snapshot.phase != .applying {
             self.submitted = nil
             if submitted.values.allSatisfy({ snapshot.local[$0.key] == $0.value }),

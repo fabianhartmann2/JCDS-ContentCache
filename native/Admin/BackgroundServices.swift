@@ -43,9 +43,7 @@ struct BackgroundServicesSection: View {
     var body: some View {
         Section("Hintergrundobjekte") {
             ForEach(BackgroundServices.services) { service in
-                LabeledContent(service == .gateway ? "Gateway" : "Helper") {
-                    statusLabel(status?[service])
-                }
+                ServiceStatusRow(title: service == .gateway ? "Gateway" : "Helper", status: statusLabel(status?[service]))
             }
             if status?.values.contains(.requiresApproval) == true {
                 Text("Erlaube «JCDS Asset Cache Services» in den Systemeinstellungen, damit macOS die Dienste im Hintergrund starten kann.")
@@ -83,12 +81,13 @@ struct BackgroundServicesSection: View {
 
 struct ServiceStateLabel: View {
     enum State {
-        case available, warning, waiting, paused, unknown
+        case available, warning, blocked, waiting, paused, unknown
 
         var symbol: String {
             switch self {
             case .available: "checkmark.circle.fill"
             case .warning: "exclamationmark.triangle.fill"
+            case .blocked: "xmark.circle.fill"
             case .waiting: "clock"
             case .paused: "pause.circle"
             case .unknown: "questionmark.circle"
@@ -99,6 +98,7 @@ struct ServiceStateLabel: View {
             switch self {
             case .available: .green
             case .warning: .orange
+            case .blocked: .red
             case .waiting, .paused, .unknown: .secondary
             }
         }
@@ -120,5 +120,26 @@ struct ServiceStateLabel: View {
                 .foregroundStyle(state.color)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+struct ServiceStatusRow: View {
+    let title: LocalizedStringKey
+    var icon: String?
+    let status: ServiceStateLabel
+
+    var body: some View {
+        LabeledContent {
+            status
+        } label: {
+            if let icon {
+                Label(title, systemImage: icon)
+            } else {
+                Text(title)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(status.title))
     }
 }

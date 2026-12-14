@@ -4,10 +4,23 @@ This file tracks changes administrators can see or act on.
 
 ## [Unreleased]
 
+## [0.5.37-rc.1] - 2026-12-14
+
+### Added
+
+- Pause or resume HTTPS delivery from Services when MDM leaves the control available.
+- Allow an explicitly trusted self-signed startup certificate for the setup assistant’s client test.
+- Guide first-run setup with links to the administrator guides, MDM-aware checks, and client delivery verification.
+- Pause live event updates, reset event filters, and filter the package table to files in the cache.
+- Pin a chart sample with the mouse or keyboard to read its exact values.
+- Check File Share Distribution Points, assigned network segments, and HTTPS port mismatches in the Jamf settings pane.
+
 ### Changed
 
+- Show certificate warnings beside the relevant service status and link to TLS settings.
+- Show service readiness and measurement freshness separately, link service issues to the relevant settings, and simplify VoiceOver announcements in Services.
+- Link the app’s Cache Pressure help to the monitoring guide and explain how the score is calculated.
 - Organize the English administrator guides as a searchable documentation website with downloadable Jamf profiles.
-- Added an English documentation index, first-cache tutorial, deployment and operations guides, and configuration examples.
 
 ## [0.5.33-rc.2] - 2026-12-11
 

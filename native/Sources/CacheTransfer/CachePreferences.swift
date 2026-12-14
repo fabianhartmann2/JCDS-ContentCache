@@ -7,7 +7,7 @@ import PlatformIPC
 /// acknowledges its own revision before either one serves requests with it.
 public struct CachePreferences: Sendable {
     public static let domain = FillLimit.preferencesDomain
-    public static let gatewayPausedKey = "gatewayPaused"
+    public static let gatewayPausedKey = CacheSettingsChange.gatewayPausedKey
     private static let tlsNameKeys = Set([CacheSetting.gatewayHostname, .tlsSANs].map(\.rawValue))
     private static let tlsSelectionKeys = tlsNameKeys.union(tlsKeys).union([CacheSetting.listenAddress.rawValue])
     private static let tsoKey = CacheSetting.tsoWorkaroundEnabled.rawValue
@@ -139,7 +139,7 @@ public struct CachePreferences: Sendable {
         try transaction { state in
             expire(&state)
             let managed = readManaged()
-            if Self.isGatewayPaused(managed) {
+            if gatewayPausePolicy(managed).isPaused {
                 state.pending = nil
                 state.rejected = nil
                 state.failure = nil
@@ -184,6 +184,13 @@ public struct CachePreferences: Sendable {
 
     public func save(_ change: CacheSettingsChange) throws {
         try transaction { state in
+            if let paused = change.gatewayPaused {
+                guard change.values.isEmpty, change.removed.isEmpty, change.webhookURL == nil else {
+                    throw CacheSettingsError.invalidValue
+                }
+                try saveLocalGatewayPause(paused, managed: readManaged())
+                return
+            }
             expire(&state)
             guard state.pending == nil else { throw CacheSettingsError.applying }
             if let url = change.webhookURL {
@@ -219,7 +226,7 @@ public struct CachePreferences: Sendable {
                 state.local = local
                 state.rejected = nil
                 state.failure = nil
-            } else if Self.isGatewayPaused(managed)
+            } else if gatewayPausePolicy(managed).isPaused
                         || Self.tlsCandidate(desired, confirmed: state.confirmed, managed: managed).requiresPreflight {
                 try Self.validate(desired, managed: managed)
                 state.local = local
@@ -256,7 +263,7 @@ public struct CachePreferences: Sendable {
                                          active: state.confirmed?.values ?? [:], phase: phase,
                                          credentialSource: credentialSource, invalidKeys: managed.invalid,
                                          credentialIsManaged: credentialIsManaged, webhookURLConfigured: webhook.url != nil,
-                                         systemTSOEnabled: systemTSOEnabled)
+                                         systemTSOEnabled: systemTSOEnabled, gatewayPause: gatewayPausePolicy(managed))
         }
     }
 
@@ -369,7 +376,7 @@ public struct CachePreferences: Sendable {
             expire(&state)
             guard var pending = state.pending, pending.revision.id == revision else { return }
             let managed = readManaged()
-            guard !Self.isGatewayPaused(managed), managed.invalidListenerSettings.isEmpty,
+            guard !gatewayPausePolicy(managed).isPaused, managed.invalidListenerSettings.isEmpty,
                   Self.resolve(local: pending.local, managed: managed, confirmed: state.confirmed) == pending.revision.values else {
                 state.pending = nil
                 return
@@ -454,12 +461,33 @@ public struct CachePreferences: Sendable {
 
     public func jamfTestRevision() throws -> Revision {
         try transaction { state in
-            guard state.pending == nil else { throw CacheSettingsError.applying }
-            let managed = readManaged()
-            let connectionKeys = Set([CacheSetting.jamfBaseURL, .jamfClientID, .jamfTokenPath].map(\.rawValue))
-            guard managed.invalid.isDisjoint(with: connectionKeys) else { throw CacheSettingsError.invalidValue }
-            return state.confirmed ?? Revision(values: Self.resolve(local: state.local, managed: managed))
+            try jamfTestRevision(state, managed: readManaged())
         }
+    }
+
+    public func jamfDistributionPointSettings() throws -> JamfDistributionPointSettings {
+        try transaction(persist: false) { state in
+            let managed = readManaged()
+            let revision = try jamfTestRevision(state, managed: managed)
+            let active = state.confirmed?.values ?? [:]
+            let desired = Self.resolve(local: state.local, managed: managed, confirmed: state.confirmed)
+            let desiredNames = managed.invalid.isDisjoint(with: Self.tlsNameKeys) ? JamfCacheConfig.gatewayDNSNames(desired) : []
+            let port = active[CacheSetting.listenPort.rawValue]?.integer ?? desired[CacheSetting.listenPort.rawValue]?.integer
+            guard let port, (1...65_535).contains(port) else { throw CacheSettingsError.invalidValue }
+            let target = JamfDistributionPointTarget(
+                hostname: active[CacheSetting.gatewayHostname.rawValue]?.string,
+                dnsSANs: JamfCacheConfig.gatewayDNSNames(active), desiredNames: desiredNames, cachePort: Int(port)
+            )
+            guard target.hasNames else { throw CacheSettingsError.invalidValue }
+            return JamfDistributionPointSettings(revision: revision, target: target)
+        }
+    }
+
+    private func jamfTestRevision(_ state: State, managed: Managed) throws -> Revision {
+        guard state.pending == nil else { throw CacheSettingsError.applying }
+        let connectionKeys = Set([CacheSetting.jamfBaseURL, .jamfClientID, .jamfTokenPath].map(\.rawValue))
+        guard managed.invalid.isDisjoint(with: connectionKeys) else { throw CacheSettingsError.invalidValue }
+        return state.confirmed ?? Revision(values: Self.resolve(local: state.local, managed: managed))
     }
 
     func cacheMigrationSource(for revision: UUID) throws -> String? {
@@ -487,11 +515,35 @@ public struct CachePreferences: Sendable {
     }
 
     public func gatewayIsPaused() -> Bool {
-        Self.isGatewayPaused(readManaged())
+        gatewayPausePolicy(readManaged()).isPaused
     }
 
-    static func isGatewayPaused(_ managed: Managed) -> Bool {
-        managed.forced.contains(gatewayPausedKey) && managed.values[gatewayPausedKey]?.boolean == true
+    private var pauseUser: CFString { systemWide ? kCFPreferencesAnyUser : kCFPreferencesCurrentUser }
+    private var pauseHost: CFString { systemWide ? kCFPreferencesCurrentHost : kCFPreferencesAnyHost }
+
+    private func gatewayPausePolicy(_ managed: Managed) -> GatewayPausePolicy {
+        let domain = storageDomain as CFString
+        let key = Self.gatewayPausedKey
+        _ = CFPreferencesSynchronize(domain, pauseUser, pauseHost)
+        let local = CFPreferencesCopyValue(key as CFString, domain, pauseUser, pauseHost)
+            .flatMap { Self.preferenceValue($0, as: .boolean)?.boolean } ?? false
+        return GatewayPausePolicy(localPaused: local, isManaged: managed.forced.contains(key),
+                                  managedPaused: managed.values[key]?.boolean)
+    }
+
+    // The listener reads this Boolean independently of configuration revisions and their rollbacks.
+    func saveLocalGatewayPause(_ paused: Bool, managed: Managed) throws {
+        let key = Self.gatewayPausedKey as CFString
+        let domain = storageDomain as CFString
+        guard !managed.forced.contains(Self.gatewayPausedKey) else { throw CacheSettingsError.managed }
+        guard CFPreferencesSynchronize(domain, pauseUser, pauseHost) else { throw CacheSettingsError.persistence }
+        let previous = CFPreferencesCopyValue(key, domain, pauseUser, pauseHost)
+        CFPreferencesSetValue(key, paused ? kCFBooleanTrue : kCFBooleanFalse, domain, pauseUser, pauseHost)
+        guard CFPreferencesSynchronize(domain, pauseUser, pauseHost) else {
+            CFPreferencesSetValue(key, previous, domain, pauseUser, pauseHost)
+            _ = CFPreferencesSynchronize(domain, pauseUser, pauseHost)
+            throw CacheSettingsError.persistence
+        }
     }
 
     public func tlsCandidate() throws -> TLSCandidate {

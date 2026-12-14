@@ -4,11 +4,12 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     let model: AdminPreferences
-    @State private var pane = PreferencePane.network
+    @Bindable var navigation: AdminNavigation
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 0) {
-            TabView(selection: $pane) {
+            TabView(selection: $navigation.settingsPane) {
                 ForEach(PreferencePane.allCases) { tab in
                     Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
                         PreferenceForm(pane: tab, model: model)
@@ -17,6 +18,12 @@ struct SettingsView: View {
             }
             Divider()
             HStack(spacing: 12) {
+                if let step = navigation.settingsReturnStep {
+                    Button("Zurück zur Einrichtung") {
+                        openWindow(id: "monitor")
+                        navigation.openSetup(at: step)
+                    }
+                }
                 SettingsFeedback(model: model)
                 Spacer(minLength: 12)
                 Button("Verwerfen", action: model.discard)
@@ -41,7 +48,7 @@ private struct PreferenceForm: View {
         Form {
             if pane == .tls { TLSStatusSection(model: model) }
             ForEach(pane.groups) { group in
-                Section(group.title) {
+                Section {
                     ForEach(group.keys) { key in
                         PreferenceRow(key: key, model: model)
                         if key == .jamfClientID { JamfCredentialRow(model: model) }
@@ -53,6 +60,15 @@ private struct PreferenceForm: View {
                             } ?? "Nicht verfügbar")
                         }
                     }
+                } header: {
+                    Text(group.title)
+                } footer: {
+                    if pane == .jamf && group.keys.contains(.jamfBaseURL) {
+                        DistributionPointGuideLink("Jamf-API-Client einrichten", destination: .apiClient)
+                    }
+                }
+                if pane == .jamf && group.keys.contains(.jamfBaseURL) {
+                    JamfDistributionPointsSection(model: model)
                 }
             }
         }
@@ -115,7 +131,7 @@ private struct WebhookURLRow: View {
     }
 }
 
-private struct JamfConnectionTestRow: View {
+struct JamfConnectionTestRow: View {
     let model: AdminPreferences
 
     var body: some View {
@@ -127,7 +143,10 @@ private struct JamfConnectionTestRow: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Jamf-Authentifizierung wird geprüft")
                 }
             }
-            if let result = model.jamfTestResult {
+            if model.hasUnsavedJamfConnectionSettings {
+                Text("Wähle «Übernehmen», um die geänderte Jamf-Verbindung zu testen.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let result = model.jamfTestResult {
                 Label(message(result), systemImage: result == .authenticated ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(result == .authenticated ? Color.green : Color.secondary)
             } else {
@@ -309,7 +328,10 @@ struct TLSStatusSection: View {
 
     private func availability(_ status: TLSIdentityStatus) -> String {
         switch model.gatewayAvailability {
-        case .paused: "Durch MDM pausiert"
+        case .paused:
+            if !model.reachable { "Pausiert" }
+            else if model.current?.forced.contains(CacheSettingsChange.gatewayPausedKey) == true { "Durch MDM pausiert" }
+            else { "Lokal pausiert" }
         case .draining: "Pause wird vorbereitet · laufende Anfragen enden"
         case .expired: "Zertifikat abgelaufen"
         case nil: status.isServing ? "Aktiv" : "Nicht aktiv"

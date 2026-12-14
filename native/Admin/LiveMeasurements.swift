@@ -40,15 +40,10 @@ enum ObservationRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum FeedState {
-    case loading, unconfigured, applyingSettings, activationFailed, empty, live, notReady, offline, draining, paused, expired
-
-    var showsCachedSamples: Bool {
-        switch self {
-        case .unconfigured, .applyingSettings, .activationFailed, .empty, .offline, .paused, .expired: true
-        case .loading, .live, .notReady, .draining: false
-        }
-    }
+enum FeedState: Equatable {
+    case loading, unconfigured, applyingSettings, activationFailed, empty, live, notReady, offline
+    case bootstrapTLS, httpsUnavailable, expired
+    case draining(managed: Bool?), paused(managed: Bool?)
 
     var title: String {
         switch self {
@@ -56,15 +51,39 @@ enum FeedState {
         case .unconfigured: "Cache noch nicht eingerichtet"
         case .applyingSettings: "Cache wird eingerichtet"
         case .activationFailed: "Cache konnte nicht aktiviert werden"
-        case .empty: "Noch keine Messwerte"
+        case .empty: "HTTPS noch nicht bereit"
         case .live: "Bereit"
         case .notReady: "Cache nicht bereit"
         case .offline: "Gateway nicht erreichbar"
-        case .draining: "MDM-Pause · Downloads laufen aus"
-        case .paused: "Durch MDM pausiert"
+        case .bootstrapTLS: "HTTPS aktiv · selbstsigniertes Zertifikat"
+        case .httpsUnavailable: "HTTPS nicht bereit"
+        case .draining(let managed): managed == true ? "MDM-Pause · Downloads laufen aus" : "Pause · Downloads laufen aus"
+        case .paused(.some(true)): "Durch MDM pausiert"
+        case .paused(.some(false)): "Lokal pausiert"
+        case .paused(nil): "Pausiert"
         case .expired: "Zertifikat abgelaufen"
         }
     }
+}
+
+enum GatewayTLSWarning: Equatable {
+    case bootstrap, missing, inactive, expired
+    case replacement(TLSIdentityStatus.Change)
+
+    var detail: String {
+        switch self {
+        case .bootstrap: "HTTPS verwendet das selbstsignierte Startzertifikat."
+        case .missing: "Kein Serverzertifikat verfügbar."
+        case .inactive: "Das Serverzertifikat ist derzeit nicht für HTTPS aktiv."
+        case .expired: "Das Serverzertifikat ist abgelaufen."
+        case .replacement(.awaitingCertificate): "Das bisherige Zertifikat bleibt aktiv. Ein passendes Ersatz-Zertifikat steht aus."
+        case .replacement(.invalidCertificate): "Das bisherige Zertifikat bleibt aktiv. Das Ersatz-Zertifikat wurde abgelehnt."
+        case .replacement(.invalidNames): "Das bisherige Zertifikat bleibt aktiv. Prüfe die angeforderten DNS-Namen."
+        case .replacement(.requestUnavailable): "Das bisherige Zertifikat bleibt aktiv. Der CSR ist derzeit nicht verfügbar."
+        }
+    }
+
+    var blocksHTTPS: Bool { self == .missing || self == .inactive || self == .expired }
 }
 
 struct MetricSample: Identifiable {
@@ -97,11 +116,28 @@ final class LiveMeasurements {
     private(set) var helper: Status?
     private(set) var latest: MetricSample?
     private(set) var traffic: GatewayTrafficStatus?
-    private(set) var observations: ObservationSnapshot?
-    private(set) var observationsUnavailable = false
+    private var histories: [ObservationRange: History] = [:]
+    private var resolvedRange: ObservationRange?
+    private(set) var failedRange: ObservationRange?
+    var historySnapshot: History? { resolvedRange.flatMap { histories[$0] } }
+
+    struct History {
+        let range: ObservationRange
+        let snapshot: ObservationSnapshot
+        let receivedAt: Date
+    }
     @ObservationIgnored private var observationRequest = 0
+    @ObservationIgnored private var statusRequest = 0
     private(set) var repairingFolder = false
     private(set) var folderRepairMessage: String?
+    private(set) var updatingGatewayPause = false
+    private(set) var gatewayPauseMessage: String?
+    private(set) var tlsWarning: GatewayTLSWarning?
+    var gatewayPause: GatewayPausePolicy? { helper?.settings?.gatewayPause }
+    var canChangeGatewayPause: Bool {
+        gatewayPause?.isManaged == false && gateway?.gatewayAvailability != .draining
+            && !updatingGatewayPause
+    }
     var cacheFolderIssue: CacheFolderIssue? { helper?.cacheFolderIssue ?? gateway?.cacheFolderIssue }
     var canRepairCacheFolder: Bool { helper != nil && cacheFolderIssue?.repairable == true && !repairingFolder }
     var debugEnabled: Bool { helper?.settings?.active[CacheSetting.metricsDebugMode.rawValue]?.boolean == true }
@@ -125,15 +161,37 @@ final class LiveMeasurements {
         }
     }
 
+    func setGatewayPaused(_ paused: Bool) async {
+        guard canChangeGatewayPause, gatewayPause?.isPaused != paused else { return }
+        updatingGatewayPause = true
+        gatewayPauseMessage = nil
+        defer { updatingGatewayPause = false }
+        do {
+            let change = CacheSettingsChange(expectedLocal: [:], values: [:], removed: [], gatewayPaused: paused)
+            try await CacheSettingsClient.requestChange(change, team: team)
+        } catch CacheSettingsError.cancelled {
+            return
+        } catch {
+            gatewayPauseMessage = error.localizedDescription
+        }
+        await refreshStatus()
+    }
+
     func poll() async {
         while !Task.isCancelled {
-            async let gatewayRead = try? StatusClient.read(.gateway, team: team)
-            async let helperRead = try? StatusClient.read(.helper, team: team)
-            let (gateway, helper) = await (gatewayRead, helperRead)
-            guard !Task.isCancelled else { return }
-            record(gateway: gateway, helper: helper, at: .now)
+            await refreshStatus()
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
+    }
+
+    func refreshStatus() async {
+        statusRequest &+= 1
+        let request = statusRequest
+        async let gatewayRead = try? StatusClient.read(.gateway, team: team)
+        async let helperRead = try? StatusClient.read(.helper, team: team)
+        let (gateway, helper) = await (gatewayRead, helperRead)
+        guard !Task.isCancelled, request == statusRequest else { return }
+        record(gateway: gateway, helper: helper, at: .now)
     }
 
     func pollObservations(_ range: ObservationRange) async {
@@ -148,11 +206,12 @@ final class LiveMeasurements {
         let request = observationRequest
         let response = try? await StatusClient.readObservations(.init(hours: range.hours), team: team)
         guard !Task.isCancelled, request == observationRequest else { return }
+        resolvedRange = range
         if let snapshot = response?.snapshot {
-            observations = snapshot
-            observationsUnavailable = false
+            histories[range] = History(range: range, snapshot: snapshot, receivedAt: .now)
+            failedRange = nil
         } else {
-            observationsUnavailable = true
+            failedRange = range
         }
     }
 
@@ -160,11 +219,30 @@ final class LiveMeasurements {
         let previousIssue = cacheFolderIssue
         self.gateway = gateway
         self.helper = helper
+        tlsWarning = Self.tlsWarning(for: gateway, at: time)
+        let managedPause = helper?.settings.map {
+            $0.gatewayPause?.isManaged ?? $0.forced.contains(CacheSettingsChange.gatewayPausedKey)
+        }
         if cacheFolderIssue != previousIssue { folderRepairMessage = nil }
         history.removeAll { $0.time < time.addingTimeInterval(-86_400) }
+        if gateway?.gatewayAvailability == .paused {
+            state = .paused(managed: managedPause)
+            missedSample = true
+            return
+        }
+        if tlsWarning == .expired {
+            state = .expired
+            missedSample = true
+            return
+        }
         guard let cache = gateway?.cache else {
-            if gateway?.gatewayAvailability == .paused || gateway?.gatewayAvailability == .expired {
-                state = gateway?.gatewayAvailability == .paused ? .paused : .expired
+            if tlsWarning?.blocksHTTPS == true {
+                state = .httpsUnavailable
+                missedSample = true
+                return
+            }
+            if gateway?.gatewayAvailability == .draining {
+                state = .draining(managed: managedPause)
                 missedSample = true
                 return
             }
@@ -181,7 +259,15 @@ final class LiveMeasurements {
             missedSample = true
             return
         }
-        state = gateway?.gatewayAvailability == .draining ? .draining : (cache.ready ? .live : .notReady)
+        if gateway?.gatewayAvailability == .draining {
+            state = .draining(managed: managedPause)
+        } else if tlsWarning?.blocksHTTPS == true {
+            state = .httpsUnavailable
+        } else if !cache.ready {
+            state = .notReady
+        } else {
+            state = tlsWarning == .bootstrap ? .bootstrapTLS : .live
+        }
         let old = latest
         if missedSample || old.map({ time.timeIntervalSince($0.time) > 15 }) == true
             || old?.fill?.sessionID != cache.helper?.sessionID
@@ -198,8 +284,28 @@ final class LiveMeasurements {
         history.append(sample)
     }
 
+    private static func tlsWarning(for gateway: Status?, at time: Date) -> GatewayTLSWarning? {
+        guard let gateway else { return nil }
+        let tls = gateway.tlsIdentity
+        if gateway.gatewayAvailability == .expired || tls?.certificate.map({ $0.validUntil <= time }) == true {
+            return .expired
+        }
+        if gateway.gatewayAvailability == .paused || gateway.gatewayAvailability == .draining { return nil }
+        guard let certificate = tls?.certificate else {
+            if gateway.cache != nil { return .missing }
+            switch tls?.change {
+            case .awaitingCertificate, .invalidCertificate, .invalidNames: return .missing
+            default: return nil
+            }
+        }
+        guard tls?.isServing == true else { return .inactive }
+        if certificate.source == .bootstrap { return .bootstrap }
+        return tls?.change.map(GatewayTLSWarning.replacement)
+    }
+
     func samples(in range: TimeRange) -> [MetricSample] {
         guard let latest else { return [] }
+        let observations = historySnapshot?.snapshot
         let cutoff = observations?.interval.start ?? latest.time.addingTimeInterval(-Double(range.hours * 3_600))
         var observed: [MetricSample] = []
         var persistedSegment = 0

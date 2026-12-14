@@ -124,6 +124,7 @@ public struct CacheOperationalStatus: Codable, Sendable {
 
 @objc public protocol StatusProtocol {
     func testJamfAuthentication(reply: @escaping @Sendable (Data?) -> Void)
+    func inspectJamfDistributionPoints(reply: @escaping @Sendable (Data?) -> Void)
     func readStatus(reply: @escaping (Data?) -> Void)
     func gatewayCSR(_ regenerate: Bool, authorization: Data, reply: @escaping @Sendable (Data?) -> Void)
     func readObservations(_ query: Data, reply: @escaping (Data?) -> Void)
@@ -200,6 +201,14 @@ public enum StatusClient {
             peer.testJamfAuthentication(reply: reply)
         }
         return try JSONDecoder().decode(JamfAuthenticationResult.self, from: data)
+    }
+
+    public static func inspectJamfDistributionPoints(team: String) async throws -> JamfDistributionPointReport {
+        let requirement = try PeerRequirement.developer(team: team, identifier: Service.helper.signingIdentifier)
+        let data = try await exchange(.helper, sessionProof: false, requirement: requirement, timeout: .seconds(55)) {
+            $0.inspectJamfDistributionPoints(reply: $1)
+        }
+        return try JSONDecoder().decode(JamfDistributionPointReport.self, from: data)
     }
 
     public static func readCachedPackage(_ name: String, team: String) async throws -> CachedPackageDetails? {

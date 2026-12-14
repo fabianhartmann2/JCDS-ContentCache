@@ -119,6 +119,20 @@ public enum CacheSettingValue: Codable, Equatable, Sendable {
     }
 }
 
+public struct GatewayPausePolicy: Codable, Equatable, Sendable {
+    public let localPaused: Bool
+    public let isManaged: Bool
+    public let managedPaused: Bool?
+
+    public init(localPaused: Bool, isManaged: Bool, managedPaused: Bool?) {
+        self.localPaused = localPaused
+        self.isManaged = isManaged
+        self.managedPaused = managedPaused
+    }
+
+    public var isPaused: Bool { isManaged ? managedPaused == true : localPaused }
+}
+
 public struct CacheSettingsSnapshot: Codable, Sendable {
     public enum Phase: String, Codable, Sendable {
         case unconfigured, applying, active, invalidProfile, failed
@@ -138,11 +152,12 @@ public struct CacheSettingsSnapshot: Codable, Sendable {
     public let webhookURLConfigured: Bool?
     public let invalidKeys: Set<String>
     public let systemTSOEnabled: Bool?
+    public let gatewayPause: GatewayPausePolicy?
 
     public init(local: [String: CacheSettingValue], managed: [String: CacheSettingValue], forced: Set<String>,
                 active: [String: CacheSettingValue], phase: Phase, credentialSource: CredentialSource,
                 invalidKeys: Set<String> = [], credentialIsManaged: Bool? = nil, webhookURLConfigured: Bool? = nil,
-                systemTSOEnabled: Bool? = nil) {
+                systemTSOEnabled: Bool? = nil, gatewayPause: GatewayPausePolicy? = nil) {
         self.local = local
         self.managed = managed
         self.forced = forced
@@ -153,21 +168,25 @@ public struct CacheSettingsSnapshot: Codable, Sendable {
         self.webhookURLConfigured = webhookURLConfigured
         self.invalidKeys = invalidKeys
         self.systemTSOEnabled = systemTSOEnabled
+        self.gatewayPause = gatewayPause
     }
 }
 
 public struct CacheSettingsChange: Codable, Sendable {
     public static let maximumBytes = 131_072
+    public static let gatewayPausedKey = "gatewayPaused"
     public static let webhookURLKey = "metricsWebhookURL"
     public static let maximumWebhookURLBytes = 16_384
     public let webhookURL: String?
+    public let gatewayPaused: Bool?
     public let expectedLocal: [String: CacheSettingValue]
     public let values: [String: CacheSettingValue]
     public let removed: Set<String>
 
     public init(expectedLocal: [String: CacheSettingValue], values: [String: CacheSettingValue], removed: Set<String>,
-                webhookURL: String? = nil) {
+                webhookURL: String? = nil, gatewayPaused: Bool? = nil) {
         self.webhookURL = webhookURL
+        self.gatewayPaused = gatewayPaused
         self.expectedLocal = expectedLocal
         self.values = values
         self.removed = removed

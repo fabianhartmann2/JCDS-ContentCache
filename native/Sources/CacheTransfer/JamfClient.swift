@@ -1,4 +1,5 @@
 import Foundation
+import PlatformIPC
 
 enum JamfAPIError: Error, LocalizedError, Sendable {
     case invalidConfiguration
@@ -181,6 +182,23 @@ actor JamfClient {
               (1...1_209_600).contains(response.expires_in) else { throw JamfAPIError.invalidResponse }
         let ttl = Double(response.expires_in)
         return Token(bearer: response.access_token, refreshAt: .now + .seconds(ttl - min(30, ttl / 5)))
+    }
+
+    func readDistributionPointJSON(_ path: [String], query: [URLQueryItem] = [],
+                                   permission: JamfDistributionPointReport.Problem,
+                                   limit: Int) async throws -> Data {
+        var components = URLComponents(url: path.reduce(config.baseURL) {
+            $0.appending(component: $1, directoryHint: .notDirectory)
+        }, resolvingAgainstBaseURL: false)
+        if !query.isEmpty { components?.queryItems = query }
+        guard let url = components?.url else { throw JamfAPIError.invalidConfiguration }
+        let (status, response) = try await authenticated(url, limit: limit)
+        switch status {
+        case 403: throw permission
+        case 404, 405, 501: throw JamfDistributionPointReport.Problem.unsupported
+        default: try checkStatus(status)
+        }
+        return response
     }
 
     private func authenticated(_ url: URL, limit: Int) async throws -> (Int, Data) {

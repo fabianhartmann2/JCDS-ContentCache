@@ -267,14 +267,39 @@ struct CachePreferencesTests {
         }
     }
 
-    @Test func gatewayPauseAppliesOnlyToAForcedBooleanTrue() {
-        let key = CachePreferences.gatewayPausedKey
-        #expect(!CachePreferences.isGatewayPaused(.init()))
-        #expect(!CachePreferences.isGatewayPaused(.init(values: [key: .boolean(true)])))
-        #expect(!CachePreferences.isGatewayPaused(.init(values: [key: .boolean(false)], forced: [key])))
-        #expect(CachePreferences.isGatewayPaused(.init(values: [key: .boolean(true)], forced: [key])))
-        #expect(CachePreferences.resolve(local: [key: .boolean(true)],
-                                         managed: .init(values: [key: .boolean(true)], forced: [key]))[key] == nil)
+    @Test func gatewayPauseHonorsForcedTrueAndFalse() {
+        #expect(!GatewayPausePolicy(localPaused: false, isManaged: false, managedPaused: nil).isPaused)
+        #expect(GatewayPausePolicy(localPaused: true, isManaged: false, managedPaused: nil).isPaused)
+        #expect(GatewayPausePolicy(localPaused: false, isManaged: true, managedPaused: true).isPaused)
+        #expect(!GatewayPausePolicy(localPaused: true, isManaged: true, managedPaused: false).isPaused)
+    }
+
+    @Test func localGatewayPausePersistsIndependentlyOfTheActiveRevision() throws {
+        try withStore { store, reopened, domain in
+            let key = CachePreferences.gatewayPausedKey
+            let revision = try activate(store, local: Self.valid)
+            #expect(!store.gatewayIsPaused())
+            try store.save(.init(expectedLocal: [:], values: [:], removed: [], gatewayPaused: true))
+
+            #expect(reopened.gatewayIsPaused())
+            #expect(UserDefaults.standard.persistentDomain(forName: domain)?[key] as? Bool == true)
+            let snapshot = try reopened.snapshot(credentialSource: .unavailable)
+            #expect(snapshot.gatewayPause?.isPaused == true)
+            #expect(snapshot.active[key] == nil)
+            #expect(try reopened.selectedRevision()?.id == revision.id)
+            #expect(throws: CacheSettingsError.managed) {
+                try store.saveLocalGatewayPause(false, managed: .init(values: [key: .boolean(false)], forced: [key]))
+            }
+            #expect(reopened.gatewayIsPaused())
+            #expect(throws: CacheSettingsError.invalidValue) {
+                try reopened.save(.init(expectedLocal: [:], values: [key: .boolean(false)], removed: [], gatewayPaused: false))
+            }
+
+            try reopened.save(.init(expectedLocal: [:], values: [:], removed: [], gatewayPaused: false))
+            #expect(!store.gatewayIsPaused())
+            #expect(try store.selectedRevision()?.id == revision.id)
+            #expect(try store.snapshot(credentialSource: .unavailable).gatewayPause?.isPaused == false)
+        }
     }
 
     @Test func tsoWorkaroundPreferenceDoesNotChangeTheActiveCacheRevision() throws {

@@ -376,7 +376,7 @@ private final class StartupDiagnostics: Sendable {
     let cacheFolder = Mutex<CacheFolderIssue?>(nil)
 }
 
-private final class StatusProvider: NSObject, StatusProtocol {
+private final class StatusProvider: NSObject, StatusProtocol, Sendable {
     let service: Service
     let socket: StatusSocket
     let checkSystemKeychain: Bool
@@ -384,6 +384,7 @@ private final class StatusProvider: NSObject, StatusProtocol {
     let preferences: CachePreferences?
     let observations: ObservabilityStore?
     private let startup: StartupDiagnostics
+    private let inspectingDistributionPoints = Mutex(false)
 
     init(service: Service, socket: StatusSocket, checkSystemKeychain: Bool, monitor: CacheStatusMonitor?,
          preferences: CachePreferences?, observations: ObservabilityStore?, startup: StartupDiagnostics) {
@@ -464,6 +465,29 @@ private final class StatusProvider: NSObject, StatusProtocol {
         Task {
             let result = await CacheRuntime.testJamfAuthentication(values: revision.values) { clientID in
                 try SystemProbes.jamfClientSecret(account: clientID, preferences: preferences, revision: revision)
+            }
+            reply(try? JSONEncoder().encode(result))
+        }
+    }
+
+    func inspectJamfDistributionPoints(reply: @escaping @Sendable (Data?) -> Void) {
+        guard service == .helper, let preferences, let settings = try? preferences.jamfDistributionPointSettings() else {
+            reply(try? JSONEncoder().encode(JamfDistributionPointReport(problem: .configuration)))
+            return
+        }
+        let accepted = inspectingDistributionPoints.withLock { running in
+            guard !running else { return false }
+            running = true
+            return true
+        }
+        guard accepted else {
+            reply(try? JSONEncoder().encode(JamfDistributionPointReport(problem: .unavailable)))
+            return
+        }
+        Task {
+            defer { inspectingDistributionPoints.withLock { $0 = false } }
+            let result = await CacheRuntime.inspectJamfDistributionPoints(settings) { clientID in
+                try SystemProbes.jamfClientSecret(account: clientID, preferences: preferences, revision: settings.revision)
             }
             reply(try? JSONEncoder().encode(result))
         }

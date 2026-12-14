@@ -9,11 +9,15 @@ Open **Services (Dienste)** to check the runtime status of the gateway and helpe
 
 ![Services view with separate gateway and helper statuses](../../../assets/services.png)
 
-The services are registered by the installer and can run independently of the app window. For a planned service outage, use the MDM pause below. For unexpected failures, follow [troubleshooting](troubleshooting.md) before restarting or replacing services.
+The services are registered by the installer and can run independently of the app window. For planned maintenance, pause the gateway from the app or from MDM. For unexpected failures, follow [troubleshooting](troubleshooting.md) before restarting or replacing services.
 
 ## Pause or resume the gateway
 
-Set the managed Boolean `gatewayPaused` to `true` to stop accepting new HTTPS requests and give existing requests up to 30 seconds to finish. The app shows the draining or paused state. Package requests and the health and metrics URLs use the same listener. The local CSR interface and retained event history remain available. To resume, remove the managed key or set it to `false`, then verify from a client.
+Open **Services (Dienste) → Operation (Betrieb)**. Below **Gateway**, choose **Pause cache (Cache pausieren …)** and confirm. The gateway stops accepting new HTTPS connections and gives existing requests up to 30 seconds to finish. Overview and Services show the drain and pause states. The pause survives app and service restarts. Choose **Resume cache (Cache fortsetzen)** to reopen the listener, then verify from a client.
+
+To manage the pause remotely, set the Boolean `gatewayPaused` through MDM. A forced `true` pauses the gateway. A forced `false` permits it to run. Either value locks the local control. Removing the managed key restores the last local choice.
+
+Package delivery and the health and metrics URLs share the HTTPS listener. The local CSR interface and retained event history remain available while the listener is paused.
 
 ## Manage cache storage
 

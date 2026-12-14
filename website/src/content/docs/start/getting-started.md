@@ -28,9 +28,13 @@ These steps use the app to configure a single Mac. For a Jamf-deployed cache Mac
 4. Click **Test authentication (Authentifizierung testen)**. **Jamf Pro hat die Zugangsdaten akzeptiert** confirms that the saved credentials obtained an OAuth token. Step 3 below verifies catalog access and package delivery.
 5. Under **Settings → TLS**, enter the DNS name in **Hostname des Cachers** and apply it. Export the CSR, get it signed, and activate the returned certificate on this cache Mac. [Issue and install the certificate](../deploy/tls.md#issue-or-renew-a-certificate)
 
-The initial setup view points you to the Jamf settings before the cache has its first active configuration.
+### Use the setup assistant
 
-![JCDS Asset Cache before the Jamf Pro settings are configured](../../../assets/setup.png)
+On first launch, the setup assistant opens at the first incomplete step once the app confirms that there is no existing cache configuration. While the service status is unknown, you can open the assistant from **Help**. It links to instructions for connecting Jamf Pro, activating a signed TLS certificate, configuring package distribution, and testing from a client. Use **Later (Später)** to defer it, and reopen it from **Overview (Übersicht)** or **Help → Einrichtungsassistent öffnen**.
+
+When MDM has already configured the cache and it is ready, **Overview** offers **Open client test (Client-Test öffnen)**. Profile-managed values are shown with their current status. If a profile or background-service approval is still pending, use the linked deployment instructions and check again after the Mac receives the profile. A gateway paused by MDM shows its pause status in the client-test step. [Deploy the cache server with Jamf Pro](../deploy/jamf.md#deploy-the-cache-server)
+
+The setup assistant can check the Jamf distribution-point records with the same read-only permissions as **Settings → Jamf**. You can also confirm the distribution point, network segment, and cloud failover yourself in Jamf Pro. The assistant asks you to confirm the HTTPS and package-source checks from a separate client. For a controlled test before a CA issues the server certificate, you can [use the self-signed startup certificate](../deploy/tls.md#test-with-the-self-signed-startup-certificate). [Inspect distribution points in the app](../deploy/jamf.md#inspect-distribution-points-in-the-app)
 
 ## 3. Verify a cold request and a local hit
 

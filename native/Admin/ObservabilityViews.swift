@@ -6,6 +6,7 @@ import SwiftUI
 struct ObservabilityOverview: View {
     let snapshot: ObservationSnapshot
     let state: FeedState
+    let freshness: DataFreshness
     let activeClientDownloads: Int?
     let activeJCDSDownloads: Int?
     @State private var showsPressure = false
@@ -13,8 +14,7 @@ struct ObservabilityOverview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                MonitorHeading(title: "Cache-Übersicht", state: state, updated: snapshot.interval.end)
-                if state.showsCachedSamples { StaleDataNotice() }
+                MonitorHeading(title: "Cache-Übersicht", state: state, freshness: freshness)
                 LiveDownloadSummary(clients: activeClientDownloads, jcds: activeJCDSDownloads)
                 Divider()
                 ViewThatFits(in: .horizontal) {
@@ -186,7 +186,7 @@ private struct OverviewTimeSeries: View {
     let demand: [DemandInterval]
     let activity: DownloadActivityHistory?
     @State private var diagram = Diagram.requests
-    @State private var selectedTime: Date?
+    @State private var selection = ChartIntervalSelection()
 
     private var timeDomain: ClosedRange<Date> {
         let firstRequest = demand.first?.time ?? interval.start
@@ -216,14 +216,11 @@ private struct OverviewTimeSeries: View {
                     }
                 }
                 .font(.caption)
-                if let point = nearestReadout {
-                    Text("\(point.time, format: .observabilityDateTime) · \(point.requests) Paketabrufe · \(point.cacheHits) Treffer · \(point.downloads) JCDS-Downloads · \(point.sharedRequests) geteilt")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+                ChartIntervalReadout(text: requestReadout, pinned: selection.pinned != nil)
             case .downloads:
                 if let activity, !activity.points.isEmpty {
                     DownloadHistoryChart(activity: activity, timeDomain: timeDomain,
-                                         usesDateLabels: interval.duration > 86_400, selection: $selectedTime)
+                                         usesDateLabels: interval.duration > 86_400, selection: $selection)
                 } else {
                     ContentUnavailableView("Noch kein Download-Verlauf", systemImage: "chart.xyaxis.line",
                                            description: Text("Für den gewählten Zeitraum sind keine Messwerte verfügbar."))
@@ -231,13 +228,19 @@ private struct OverviewTimeSeries: View {
                 }
             }
         }
-        .onChange(of: requestIntervalMinutes) { selectedTime = nil }
-        .onChange(of: diagram) { selectedTime = nil }
+        .onChange(of: requestIntervalMinutes) { selection = ChartIntervalSelection() }
+        .onChange(of: diagram) { selection = ChartIntervalSelection() }
     }
 
     private var nearestReadout: DemandInterval? {
-        guard let selectedTime, interval.end >= selectedTime else { return nil }
-        return demand.last { $0.time <= selectedTime }
+        guard let time = selection.time else { return nil }
+        return demand.first { $0.time == time }
+    }
+
+    private var requestReadout: String? {
+        nearestReadout.map { point in
+            "\(point.time.formatted(.observabilityDateTime)) · \(point.requests.formatted()) Paketabrufe · \(point.cacheHits.formatted()) Treffer · \(point.downloads.formatted()) JCDS-Downloads · \(point.sharedRequests.formatted()) geteilt"
+        }
     }
 
     private var demandChart: some View {
@@ -262,11 +265,10 @@ private struct OverviewTimeSeries: View {
             }
         }
         .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: interval.duration > 86_400, peak: peak)
-        .chartXSelection(value: $selectedTime)
-        .chartIntervalHover($selectedTime)
+        .modifier(ChartIntervalInteraction(selection: $selection, times: demand.map(\.time),
+                                           bucketDuration: Double(requestIntervalMinutes * 60), readout: requestReadout))
         .frame(height: 208)
         .accessibilityLabel("Paketabrufe, Cache-Treffer und JCDS-Downloads im Zeitverlauf")
-        .accessibilityHint("Wähle einen Zeitpunkt im Diagramm, um die Werte für dieses Intervall zu sehen.")
     }
 
     private func requestMark(_ series: RequestSeries, point: DemandInterval, at time: Date) -> some ChartContent {
@@ -300,21 +302,105 @@ private extension View {
             }
     }
 
-    func chartIntervalHover(_ selection: Binding<Date?>) -> some View {
-        chartOverlay { proxy in
-            GeometryReader { geometry in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        if case .active(let location) = phase,
-                           let anchor = proxy.plotFrame, geometry[anchor].contains(location) {
-                            selection.wrappedValue = proxy.value(atX: location.x - geometry[anchor].minX)
-                        } else {
-                            selection.wrappedValue = nil
-                        }
-                    }
+}
+
+struct ChartIntervalSelection {
+    var hovered: Date?
+    var pinned: Date?
+    var time: Date? { pinned ?? hovered }
+}
+
+struct ChartIntervalReadout: View {
+    let text: String?
+    let pinned: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if pinned && text != nil {
+                Image(systemName: "pin.fill").font(.caption).accessibilityHidden(true)
             }
+            Text(text ?? "Intervallwerte mit Maus oder Pfeiltasten anzeigen.")
         }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(pinned && text != nil ? "Fixiert. " + (text ?? "") :
+                            text ?? "Intervallwerte mit Maus oder Pfeiltasten anzeigen.")
+    }
+}
+
+struct ChartIntervalInteraction: ViewModifier {
+    @Binding var selection: ChartIntervalSelection
+    let times: [Date]
+    var bucketDuration: TimeInterval?
+    let readout: String?
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                selection.hovered = timestamp(at: location, proxy: proxy, geometry: geometry)
+                            case .ended:
+                                selection.hovered = nil
+                            }
+                        }
+                        .gesture(SpatialTapGesture().onEnded { event in
+                            guard let time = timestamp(at: event.location, proxy: proxy, geometry: geometry) else { return }
+                            focused = true
+                            selection.pinned = selection.pinned == time ? nil : time
+                        })
+                }
+                .accessibilityHidden(true)
+            }
+            .focusable(!times.isEmpty)
+            .focused($focused)
+            .onKeyPress(.leftArrow) { move(by: -1) }
+            .onKeyPress(.rightArrow) { move(by: 1) }
+            .onKeyPress(.escape) {
+                guard selection.pinned != nil else { return .ignored }
+                selection = ChartIntervalSelection()
+                return .handled
+            }
+            .onChange(of: times) {
+                if let pinned = selection.pinned, !times.contains(pinned) { selection.pinned = nil }
+                if let hovered = selection.hovered, !times.contains(hovered) { selection.hovered = nil }
+            }
+            .accessibilityHint("Mit Links und Rechts ein Intervall fixieren. Escape löst die Auswahl.")
+            .accessibilityValue(readout ?? "Kein Intervall ausgewählt")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: _ = move(by: 1)
+                case .decrement: _ = move(by: -1)
+                @unknown default: break
+                }
+            }
+    }
+
+    private func timestamp(at point: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) -> Date? {
+        guard let anchor = proxy.plotFrame, geometry[anchor].contains(point),
+              let time: Date = proxy.value(atX: point.x - geometry[anchor].minX) else { return nil }
+        if let bucketDuration {
+            guard let start = times.last(where: { $0 <= time }), time.timeIntervalSince(start) < bucketDuration else { return nil }
+            return start
+        }
+        return times.min { abs($0.timeIntervalSince(time)) < abs($1.timeIntervalSince(time)) }
+    }
+
+    private func move(by offset: Int) -> KeyPress.Result {
+        guard !times.isEmpty else { return .ignored }
+        if let time = selection.time, let index = times.firstIndex(of: time) {
+            selection.pinned = times[min(max(index + offset, 0), times.count - 1)]
+        } else {
+            selection.pinned = offset < 0 ? times.last : times.first
+        }
+        return .handled
     }
 }
 
@@ -344,14 +430,20 @@ private struct DownloadHistoryChart: View {
     let activity: DownloadActivityHistory
     let timeDomain: ClosedRange<Date>
     let usesDateLabels: Bool
-    @Binding var selection: Date?
+    @Binding var selection: ChartIntervalSelection
 
     private var intervalSeconds: TimeInterval { Double(activity.intervalMinutes * 60) }
 
     private var selectedPoint: DownloadActivityInterval? {
-        guard let selection, let point = activity.points.last(where: { $0.start <= selection }),
-              selection.timeIntervalSince(point.start) < intervalSeconds else { return nil }
-        return point
+        guard let time = selection.time else { return nil }
+        return activity.points.first { $0.start == time }
+    }
+
+    private var readout: String? {
+        selectedPoint.map { point in
+            let jcds = point.jcds?.formatted() ?? "—"
+            return "\(point.start.formatted(.observabilityDateTime)) · An Clients \(point.clients.formatted()) · Von JCDS \(jcds)"
+        }
     }
 
     var body: some View {
@@ -365,11 +457,7 @@ private struct DownloadHistoryChart: View {
                 legend(.jcds)
             }
             .font(.caption)
-            if let selectedPoint {
-                let jcds = selectedPoint.jcds?.formatted() ?? "—"
-                Text("\(selectedPoint.start, format: .observabilityDateTime) · An Clients \(selectedPoint.clients) · Von JCDS \(jcds)")
-                    .font(.callout).monospacedDigit()
-            }
+            ChartIntervalReadout(text: readout, pinned: selection.pinned != nil)
         }
     }
 
@@ -394,11 +482,10 @@ private struct DownloadHistoryChart: View {
             }
         }
         .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: usesDateLabels, peak: peak)
-        .chartXSelection(value: $selection)
-        .chartIntervalHover($selection)
+        .modifier(ChartIntervalInteraction(selection: $selection, times: activity.points.map(\.start),
+                                           bucketDuration: intervalSeconds, readout: readout))
         .frame(height: 208)
         .accessibilityLabel("Gleichzeitige Paketübertragungen an Clients und Downloads von JCDS")
-        .accessibilityHint("Wähle einen Zeitpunkt im Diagramm, um die Spitzen für dieses Intervall zu sehen.")
     }
 
     @ChartContentBuilder private func marks(for source: Source) -> some ChartContent {
@@ -473,7 +560,8 @@ private struct CachePressureExplanation: View {
                 row("0 %", "Keine der genannten Bedingungen")
             }
             HStack {
-                Link("Apple-Dokumentation", destination: URL(string: "https://support.apple.com/de-ch/guide/deployment/dep0504346e1/web")!)
+                Link("Cache-Druck in der Dokumentation",
+                     destination: URL(string: "https://fabianhartmann2.github.io/JCDS-ContentCache/operate/monitoring/#cache-pressure")!)
                 Spacer()
                 Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -498,8 +586,9 @@ struct ObservationMeasurements: View {
 
     let snapshot: ObservationSnapshot
     let model: LiveMeasurements
-    let latest: MetricSample
+    let latest: MetricSample?
     let range: ObservationRange
+    let freshness: DataFreshness
     @State private var group = Group.network
     @State private var viewportHeight: CGFloat = 0
 
@@ -522,9 +611,11 @@ struct ObservationMeasurements: View {
                     heading
                     if group == .network {
                         NetworkTelemetry(snapshot: snapshot, chartHeight: networkChartHeight)
-                    } else {
+                    } else if let latest {
                         let hours = Int((snapshot.interval.duration / 3_600).rounded())
                         MeasurementsPanel(model: model, sample: latest, range: TimeRange(hours: hours))
+                    } else {
+                        Text("Für Fills und Speicher liegt noch kein Dienststatus vor.").foregroundStyle(.secondary)
                     }
                 }
                 .monitorPadding()
@@ -534,8 +625,7 @@ struct ObservationMeasurements: View {
     }
 
     @ViewBuilder private var heading: some View {
-        MonitorHeading(title: "Cache-Messwerte", state: model.state, updated: snapshot.interval.end)
-        if model.state.showsCachedSamples { StaleDataNotice() }
+        MonitorHeading(title: "Cache-Messwerte", state: model.state, freshness: freshness)
         Picker("Messwertgruppe", selection: $group) {
             ForEach(Group.allCases) { choice in Text(choice.rawValue).tag(choice) }
         }
@@ -547,6 +637,7 @@ private struct NetworkTelemetry: View {
     let snapshot: ObservationSnapshot
     let chartHeight: CGFloat
     @State private var interfaceID = "en0"
+    @State private var selection = ChartIntervalSelection()
 
     var body: some View {
         let link = snapshot.links.first { $0.id == interfaceID } ?? snapshot.links.first
@@ -585,6 +676,9 @@ private struct NetworkTelemetry: View {
                     .foregroundStyle(.secondary)
             }
         }.font(.caption)
+        if !samples.isEmpty {
+            ChartIntervalReadout(text: readout(for: selectedSample(in: samples)), pinned: selection.pinned != nil)
+        }
         Divider()
         Text("Engpassereignisse").font(.headline).accessibilityAddTraits(.isHeader)
         if incidents.isEmpty {
@@ -603,8 +697,21 @@ private struct NetworkTelemetry: View {
         }
     }
 
+    private func selectedSample(in samples: [LinkSample]) -> LinkSample? {
+        guard let time = selection.time else { return nil }
+        return samples.first { $0.time == time }
+    }
+
+    private func readout(for sample: LinkSample?) -> String? {
+        sample.map {
+            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
+            return "\($0.time.formatted(.observabilityDateTime)) · Empfang \($0.receive.formatted(format)) Mbit/s · Versand \($0.send.formatted(format)) Mbit/s"
+        }
+    }
+
     private func networkChart(samples: [LinkSample], capacity: Double?) -> some View {
-        Chart {
+        let selected = selectedSample(in: samples)
+        return Chart {
             ForEach(samples) { sample in
                 LineMark(x: .value("Zeit", sample.time), y: .value("Mbit/s", sample.receive),
                          series: .value("Richtung", "Empfang"))
@@ -612,6 +719,13 @@ private struct NetworkTelemetry: View {
                 LineMark(x: .value("Zeit", sample.time), y: .value("Mbit/s", sample.send),
                          series: .value("Richtung", "Versand"))
                     .foregroundStyle(Color.orange).lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 3]))
+            }
+            if let selected {
+                RuleMark(x: .value("Auswahl", selected.time)).foregroundStyle(.secondary).accessibilityHidden(true)
+                PointMark(x: .value("Zeit", selected.time), y: .value("Empfang", selected.receive))
+                    .foregroundStyle(.blue).accessibilityHidden(true)
+                PointMark(x: .value("Zeit", selected.time), y: .value("Versand", selected.send))
+                    .foregroundStyle(.orange).accessibilityHidden(true)
             }
             if let capacity {
                 RuleMark(y: .value("Schwelle", capacity * Double(70) / 100))
@@ -630,6 +744,9 @@ private struct NetworkTelemetry: View {
                 }
             }
         }
+        .modifier(ChartIntervalInteraction(selection: $selection, times: samples.map(\.time),
+                                           readout: readout(for: selected)))
+        .onChange(of: interfaceID) { selection = ChartIntervalSelection() }
         .frame(height: chartHeight)
         .accessibilityLabel("Empfang und Versand in Megabit pro Sekunde")
     }
@@ -641,6 +758,7 @@ private struct PackageTelemetry: View {
     let didRemove: () async -> Void
 
     @State private var query = ""
+    @State private var cachedOnly = false
     @State private var selection: PackageDemand?
     @State private var sortOrder = [KeyPathComparator(\PackageDemand.requests, order: .reverse),
                                     KeyPathComparator(\PackageDemand.name)]
@@ -658,11 +776,24 @@ private struct PackageTelemetry: View {
             HStack {
                 Text("Abrufe pro Paket").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
+                Toggle("Nur Pakete im Cache", isOn: $cachedOnly)
                 TextField("Paket suchen", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
             }
-            let rows = snapshot.packages.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+            let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let packages = snapshot.packages.filter { !cachedOnly || $0.cached }
+            let rows = packages.filter { search.isEmpty || $0.name.localizedStandardContains(search) }
             if rows.isEmpty {
-                ContentUnavailableView.search(text: query).frame(maxWidth: .infinity, minHeight: 135, maxHeight: .infinity)
+                Group {
+                    if packages.isEmpty && snapshot.cachedPackages == 0 {
+                        ContentUnavailableView("Cache ist leer", systemImage: "shippingbox",
+                                               description: Text("Abgerufene Pakete erscheinen nach dem Speichern im Cache."))
+                    } else if packages.isEmpty {
+                        ContentUnavailableView("Keine Pakete für diesen Zeitraum", systemImage: "shippingbox")
+                    } else {
+                        ContentUnavailableView.search(text: search)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 135, maxHeight: .infinity)
             } else {
                 Table(rows.sorted(using: sortOrder), sortOrder: $sortOrder) {
                     TableColumn("Paket", value: \.name) { row in

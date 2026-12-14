@@ -17,6 +17,7 @@ struct EventBrowser: View {
     @State private var latestSequence: Int64?
     @State private var olderCursor: ObservationQuery.Cursor?
     @State private var failed = false
+    @State private var live = true
 
     private struct Filter: Equatable {
         let hours: Int?
@@ -29,10 +30,12 @@ struct EventBrowser: View {
     private var filter: Filter { Filter(hours: hours, level: level, kind: kind, search: query, debugMode: debugMode) }
 
     private var loading: Bool { loadingID != nil }
+    private var hasFilters: Bool { level != nil || kind != nil || !query.isEmpty }
 
     @discardableResult
-    @MainActor private func fetch(_ filter: Filter, cursor: ObservationQuery.Cursor? = nil) async -> Bool {
-        guard !loading else { return false }
+    @MainActor private func fetch(_ filter: Filter, cursor: ObservationQuery.Cursor? = nil,
+                                  followingLive: Bool = false) async -> Bool {
+        guard !loading, !followingLive || live else { return false }
         let requestID = UUID()
         let generation = generation
         let after = cursor == nil ? latestSequence : nil
@@ -43,7 +46,8 @@ struct EventBrowser: View {
                                            kind: filter.kind, search: filter.search, cursor: cursor,
                                            afterEventSequence: after)
             let reply = try await StatusClient.readObservations(request, team: team)
-            guard self.filter == filter, self.generation == generation, !Task.isCancelled else { return false }
+            guard self.filter == filter, self.generation == generation, !Task.isCancelled,
+                  !followingLive || live else { return false }
             if let start = reply.eventWindowStart { events.removeAll { $0.time < start } }
             if cursor != nil {
                 merge(reply.events)
@@ -74,7 +78,8 @@ struct EventBrowser: View {
             failed = false
             return after != nil && reply.hasMore
         } catch {
-            guard self.filter == filter, self.generation == generation, !Task.isCancelled else { return false }
+            guard self.filter == filter, self.generation == generation, !Task.isCancelled,
+                  !followingLive || live else { return false }
             failed = true
             return false
         }
@@ -99,7 +104,23 @@ struct EventBrowser: View {
                     Text("Alle Eventtypen").tag(nil as EventKind?)
                     ForEach(EventKind.allCases) { item in Text(item.rawValue).tag(item as EventKind?) }
                 }.labelsHidden().fixedSize()
-                Spacer()
+                if hasFilters {
+                    Button("Filter zurücksetzen") {
+                        level = nil
+                        kind = nil
+                        query = ""
+                    }
+                    .labelStyle(.titleOnly)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    live.toggle()
+                } label: {
+                    Label(live ? "Live" : "Pausiert", systemImage: live ? "dot.radiowaves.left.and.right" : "pause.circle")
+                        .foregroundStyle(live && !failed ? Color.accentColor : .secondary)
+                }
+                .help(live ? "Live-Aktualisierung pausieren" : "Live-Aktualisierung fortsetzen")
+                .accessibilityHint(live ? "Pausiert die automatische Aktualisierung" : "Setzt die automatische Aktualisierung fort")
                 Button { Task { await fetch(filter) } } label: {
                     Label("Events neu laden", systemImage: "arrow.clockwise")
                 }
@@ -112,15 +133,20 @@ struct EventBrowser: View {
                 ContentUnavailableView("Events nicht verfügbar", systemImage: "exclamationmark.triangle")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if events.isEmpty {
-                ContentUnavailableView("Keine passenden Events", systemImage: "line.3.horizontal.decrease",
-                                       description: Text("Ändere die Filter oder den Suchbegriff."))
+                ContentUnavailableView(hasFilters ? "Keine passenden Events" : "Noch keine Events",
+                                       systemImage: "line.3.horizontal.decrease",
+                                       description: hasFilters ? Text("Ändere die Filter oder den Suchbegriff.")
+                                           : Text("Im gewählten Zeitraum wurden keine Events erfasst."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VSplitView {
                     VStack(alignment: .leading, spacing: 0) {
                         eventTable(events)
                         if hasMore, let olderCursor {
-                            Button("Weitere Events laden") { Task { await fetch(filter, cursor: olderCursor) } }
+                            Button("Weitere Events laden") {
+                                live = false
+                                Task { await fetch(filter, cursor: olderCursor) }
+                            }
                                 .disabled(loading)
                                 .padding(.top, 7)
                         }
@@ -145,7 +171,7 @@ struct EventBrowser: View {
             HStack {
                 Text(events.count == 1 ? "1 Event geladen" : "\(events.count.formatted()) Events geladen")
                 Spacer()
-                if failed && !events.isEmpty {
+                if live && failed && !events.isEmpty {
                     Label("Live-Aktualisierung unterbrochen", systemImage: "exclamationmark.triangle")
                 }
                 if debugMode { Label("Debug-Modus aktiv", systemImage: "ladybug") }
@@ -168,12 +194,16 @@ struct EventBrowser: View {
             if !current.search.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             }
+            var backlog = await fetch(current)
             while !Task.isCancelled {
-                let backlog = await fetch(current)
                 do {
-                    try await Task.sleep(for: backlog ? .milliseconds(150) : .seconds(2))
+                    try await Task.sleep(for: backlog && live ? .milliseconds(150) : .seconds(2))
                 } catch { return }
+                backlog = live ? await fetch(current, followingLive: true) : false
             }
+        }
+        .onChange(of: selection) { _, value in
+            if value != nil { live = false }
         }
         .onChange(of: debugMode) { if !debugMode { query = "" } }
     }
@@ -196,6 +226,11 @@ struct EventBrowser: View {
                 else { label.foregroundStyle(row.level.tint) }
             }.width(min: 55, ideal: 70)
         }
+        .onScrollGeometryChange(for: Bool.self, of: { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > 4
+        }, action: { _, awayFromTop in
+            if awayFromTop { live = false }
+        })
         .accessibilityLabel("Cache-Events")
     }
 }

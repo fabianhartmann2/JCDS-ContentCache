@@ -43,6 +43,12 @@ Follow one of these installation paths with the resulting Base64 value.
 
 For either path, leave **SHA-256-Fingerabdruck** (`tlsCertificateSHA256`) unset for a certificate issued from this CSR. The gateway locates the matching local key.
 
+## Test with the self-signed startup certificate
+
+For a controlled client test, set the cache hostname under **Settings → TLS** and wait for HTTPS to serve a certificate for that DNS name. In the setup assistant, select **Use the self-signed certificate for testing (Selbstsigniertes Zertifikat für den Test verwenden)** under **DNS and TLS**.
+
+Copy the public file `/Library/Application Support/ch.appfruit.jcds-cache/tls/jcds-cache-bootstrap.pem` from the cache Mac to the client over a trusted channel. Use that file with `curl --cacert` for the [client download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit). The DNS name in the URL must match the certificate. The checkbox applies to the current certificate, and the client still verifies the connection. [curl certificate verification](https://curl.se/docs/sslcerts.html)
+
 ## Verify the active certificate
 
 Confirm **Aktiver Hostname**, **Identität**, and **Gültig bis** in the TLS pane, then test HTTPS with the DNS name from a separate client. During a replacement the previous valid certificate can remain active, so check the displayed fingerprint or expiry against the certificate you just issued.

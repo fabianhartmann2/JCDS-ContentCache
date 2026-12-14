@@ -10,7 +10,7 @@ description: "Diagnose DNS, certificates, managed preferences, downloads, or ser
 | Gateway or helper shows unavailable | Check **Services (Dienste)** for both runtime and background-item approval. Verify the installer receipt and look for startup or activation errors in Unified Log. |
 | TLS activation failed | Confirm that the leaf matches this Mac’s CSR key, the SAN includes the client DNS name, the leaf is first, and intermediate certificates follow in issuer order. If you use a private CA, confirm the cache Mac trusts the root before retrying activation. |
 | `/health` works and `/ready` returns 503 | Check helper reachability and free disk space against the reserve. A warm package may still be served. |
-| All HTTPS endpoints stop responding | Check the client’s DNS and TCP path, the bind address, port, MDM pause state, and certificate expiry. |
+| All HTTPS endpoints stop responding | Check the client’s DNS and TCP path, the bind address, port, gateway pause state, and certificate expiry. |
 | OAuth succeeds but a cold GET returns 404 | Check the case-sensitive JCDS filename and `allowedPackageNames`. The sample profiles allow only the package named in the array. |
 | OAuth succeeds but a cold GET returns 502 or 504 | Confirm the API role can read JCDS v1 and the package has size and SHA3-512 metadata. Check the permitted object hostname and outbound HTTPS. Share the hostname only if you need to report a rejected destination. |
 | A fill returns 507 | Check free space above the reserve and any cache quota. For a busy response or queue timeout, check concurrent fills and queue settings. |
@@ -30,7 +30,7 @@ curl --fail --silent --show-error --connect-timeout 5 \
 
 - If only the IP override works, check the client’s DNS or address selection.
 - If both attempts report a TLS error, check the active hostname, validity period, and CA chain. During a pending change, the certificate may still cover the previous hostname.
-- If both attempts time out or fail to connect, check the network path, listener port and bind address, and whether MDM paused the gateway.
+- If both attempts time out or fail to connect, check the network path, listener port and bind address, and whether the gateway is paused.
 - If `/health` returns `{"healthy":true}`, check `/ready` next. If both succeed and a package fails, compare the package response with the table above.
 
 ## Check an installer or service failure

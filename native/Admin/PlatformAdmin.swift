@@ -31,19 +31,25 @@ enum PlatformAdmin {
 private struct PlatformWindow: App {
     @State private var monitor = LiveMeasurements()
     @State private var preferences = AdminPreferences()
+    @State private var navigation = AdminNavigation()
 
     var body: some Scene {
         Window("JCDS Cacher", id: "monitor") {
-            MonitorView(model: monitor)
+            MonitorView(model: monitor, preferences: preferences, navigation: navigation)
                 .environment(\.locale, Locale(identifier: "de_CH"))
                 .frame(minWidth: 750, minHeight: 545)
                 .task { await monitor.poll() }
         }
         .defaultSize(width: 990, height: 650)
         .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after: .help) {
+                OpenSetupAssistantCommand(navigation: navigation)
+            }
+        }
 
         Settings {
-            SettingsView(model: preferences)
+            SettingsView(model: preferences, navigation: navigation)
                 .environment(\.locale, Locale(identifier: "de_CH"))
                 .task { await preferences.poll() }
         }

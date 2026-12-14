@@ -269,6 +269,30 @@ public enum CacheRuntime {
         catch { return .unavailable }
     }
 
+    public static func inspectJamfDistributionPoints(
+        _ settings: JamfDistributionPointSettings, readSecret: @escaping @Sendable (String) throws -> String
+    ) async -> JamfDistributionPointReport {
+        guard let connection = try? JamfCacheConfig.preferenceConnection(settings.revision.values) else {
+            return JamfDistributionPointReport(problem: .configuration)
+        }
+        let client = JamfClient(config: connection) { try readSecret(connection.clientID) }
+        let inspector = JamfDistributionPointInspection(read: client.readDistributionPointJSON)
+        do {
+            return try await withThrowingTaskGroup(of: JamfDistributionPointReport.self) { group in
+                group.addTask { try await inspector.inspect(settings.target) }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(45))
+                    throw JamfDistributionPointReport.Problem.timeout
+                }
+                defer { group.cancelAll() }
+                guard let report = try await group.next() else { throw JamfDistributionPointReport.Problem.invalidResponse }
+                return report
+            }
+        } catch {
+            return JamfDistributionPointReport(problem: JamfDistributionPointInspection.problem(for: error))
+        }
+    }
+
     private static func runJamf(
         _ service: Service, config: JamfCacheConfig, fixture: Bool, monitor: CacheStatusMonitor?,
         preparedTLS: NWProtocolTLS.Options? = nil, preparedCertificate: TLSIdentityStatus.Certificate? = nil,
