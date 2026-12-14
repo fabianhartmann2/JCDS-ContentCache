@@ -103,7 +103,7 @@ export default defineConfig({
   },
   integrations: [
     starlight({
-      title: 'JCDS Cacher',
+      title: 'JCDS Asset Cache',
       description: 'Set up and operate a local HTTPS cache for Jamf Cloud Distribution Service packages.',
       logo: { src: './src/assets/app-icon.png' },
       favicon: '/favicon.png',

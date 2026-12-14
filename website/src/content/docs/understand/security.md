@@ -3,7 +3,7 @@ title: "Security and network requirements"
 description: "Plan firewall access, Jamf API permissions, trust, and credential handling."
 ---
 
-JCDS Cacher serves packages and operational endpoints over HTTPS. Treat it as an internal service. Any client that can reach the listener can request eligible packages and read the metrics response without presenting client credentials. Use a firewall or network segment to limit access to your managed clients and approved monitoring systems.
+JCDS Asset Cache serves packages and operational endpoints over HTTPS. Treat it as an internal service. Any client that can reach the listener can request eligible packages and read the metrics response without presenting client credentials. Use a firewall or network segment to limit access to your managed clients and approved monitoring systems.
 
 ## Network and firewall
 
@@ -34,7 +34,7 @@ The admin app is sandboxed. The signed XPC broker presents administrator authori
 
 ```mermaid
 flowchart LR
-    accTitle: JCDS Cacher trust boundaries
+    accTitle: JCDS Asset Cache trust boundaries
     accDescr: Clients use HTTPS. Local administration uses signed XPC, and server downloads go through the helper.
     Client[Approved client network] -->|HTTPS| Gateway
     subgraph Mac[Cache Mac]

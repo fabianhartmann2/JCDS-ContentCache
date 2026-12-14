@@ -1,6 +1,6 @@
 ---
 title: "Deploy with Jamf Pro"
-description: "Deploy, pilot, update, and roll back JCDS Cacher with Jamf Pro."
+description: "Deploy, pilot, update, and roll back JCDS Asset Cache with Jamf Pro."
 ---
 
 Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and Cacher settings profile target the cache Mac. When you use a private CA, distribute root trust to both Macs. [Network requirements](../understand/security.md#network-and-firewall)
@@ -10,7 +10,7 @@ Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and
 1. Confirm the Mac, DNS, storage, and installer prerequisites. Create a dedicated API client in Jamf Pro. [Prerequisites](../start/getting-started.md#before-you-begin) · [Create the Jamf API client](../start/getting-started.md#1-create-the-jamf-pro-api-client)
 2. Scope a computer-level settings profile and the Service Management rules to the cache Mac. Set the tenant URL, API client ID, and cache hostname. Confirm that the profile installed before triggering the PKG policy. [Choose and upload a profile](../reference/configuration.mdx#deploy-a-configuration-profile)
 3. Upload the signed, notarized **JCDS Asset Cache** PKG. If your principal distribution point is in the cloud, use **Settings → Computer management → Packages**. Create a policy under **Computers → Policies**, add the PKG to its **Packages** payload with the **Install** action, and scope it to the cache Mac. Choose a trigger you control for the pilot and check the policy result after it runs. [Jamf package upload](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Package_to_Jamf_Pro) · [Jamf package policy](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Deploying_a_Package_Using_a_Policy)
-4. On the cache Mac, open **JCDS Cacher → Services (Dienste)** and check both services and background approvals. Under **Settings → Jamf**, enter the secret locally if the profile does not supply it. Run **Test authentication (Authentifizierung testen)**. Check the lock indicators for values you intended to enforce. [Credential setup](../start/getting-started.md#2-install-and-configure-the-cache-mac) · [Profile verification](../reference/configuration.mdx#deploy-a-configuration-profile)
+4. On the cache Mac, open **JCDS Asset Cache → Services (Dienste)** and check both services and background approvals. Under **Settings → Jamf**, enter the secret locally if the profile does not supply it. Run **Test authentication (Authentifizierung testen)**. Check the lock indicators for values you intended to enforce. [Credential setup](../start/getting-started.md#2-install-and-configure-the-cache-mac) · [Profile verification](../reference/configuration.mdx#deploy-a-configuration-profile)
 5. Export the CSR on this Mac, deploy the CA trust where needed, and add the issued certificate chain to the cache Mac’s settings. Verify trusted HTTPS and a cold and warm GET from the separate client. [Certificate workflow](tls.md#issue-or-renew-a-certificate) · [Download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
 
 The PKG installs `/Applications/JCDS Asset Cache.app` and `/usr/local/bin/JCDSAssetCache`. The installer receipt ID is `ch.appfruit.JCDSAssetCache` and the app bundle ID is `ch.appfruit.JCDSCacher`.

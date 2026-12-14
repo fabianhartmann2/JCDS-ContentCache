@@ -11,7 +11,7 @@
 	<key>PayloadVersion</key>
 	<integer>1</integer>
 	<key>PayloadDisplayName</key>
-	<string>JCDS Cacher pilot</string>
+	<string>JCDS Asset Cache pilot</string>
 	<key>PayloadScope</key>
 	<string>System</string>
 	<key>PayloadRemovalDisallowed</key>
@@ -32,7 +32,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadDisplayName</key>
-			<string>JCDS Cacher settings</string>
+			<string>JCDS Asset Cache settings</string>
 			<key>PayloadContent</key>
 			<dict>
 				<key>ch.appfruit.JCDSAssetCache</key>
@@ -72,7 +72,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadDisplayName</key>
-			<string>JCDS Cacher background services</string>
+			<string>JCDS Asset Cache background services</string>
 			<key>Rules</key>
 			<array>
 				<dict>

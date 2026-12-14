@@ -6,18 +6,17 @@ import light from '../assets/overview.png';
 import dark from '../assets/overview-dark.png';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const screenshotAlt = 'JCDS Cacher Overview showing downloads in progress, cache hits, delivered bytes, and request history';
+const screenshotAlt = 'JCDS Asset Cache Overview showing downloads in progress, cache hits, delivered bytes, and request history';
 ---
 <section class="product-hero" aria-labelledby="_top">
   <div class="product-intro">
-    <p class="product-mark"><Image src={icon} width={52} height={52} alt="" loading="eager" /> JCDS Cacher</p>
+    <p class="product-mark"><Image src={icon} width={52} height={52} alt="" loading="eager" /> JCDS Asset Cache</p>
     <h1 id="_top">Cloud content.<br />Local speed.</h1>
-    <p class="product-description">Cache Jamf cloud packages on an Apple Silicon Mac. Give managed clients a local download path and avoid fetching the same package from JCDS for every device.</p>
+    <p class="product-description">Cache Jamf cloud packages on your local network so managed Macs can download them faster. Reuse local copies and reduce repeated internet downloads.</p>
     <div class="product-actions">
       <LinkButton href={base + '/start/getting-started/'} icon="right-arrow">Get Started</LinkButton>
       <LinkButton href="https://github.com/fabianhartmann2/JCDS-ContentCache/releases" variant="secondary">View Releases</LinkButton>
     </div>
-    <p class="requirement">Apple Silicon · macOS 26 or later</p>
   </div>
   <figure class="product-figure">
     <Image class="overview-light" src={light} alt={screenshotAlt} widths={[640, 960, 1440]} sizes="(min-width: 62rem) 55vw, 90vw" loading="eager" />
@@ -56,7 +55,6 @@ const screenshotAlt = 'JCDS Cacher Overview showing downloads in progress, cache
     color: var(--sl-color-gray-2);
   }
   .product-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
-  .requirement { color: var(--sl-color-gray-3); font-size: 0.875rem; }
   .product-figure { min-width: 0; margin: 0; }
   .product-figure img {
     width: 100%;

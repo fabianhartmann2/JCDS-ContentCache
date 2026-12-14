@@ -1,4 +1,4 @@
-# Contribute to JCDS Cacher
+# Contribute to JCDS Asset Cache
 
 For installation, configuration, or operation questions, start with the [administrator documentation](docs/README.md). Use [GitHub Issues](https://github.com/fabianhartmann2/JCDS-ContentCache/issues) for reproducible defects and concrete feature requests.
 

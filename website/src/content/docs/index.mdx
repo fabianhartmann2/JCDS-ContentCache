@@ -1,8 +1,11 @@
 ---
-title: JCDS Cacher
-description: Cache Jamf cloud packages on your network with a native macOS app and managed HTTPS delivery.
+title: JCDS Asset Cache
+description: Speed up Jamf package downloads by serving cached copies from your local network.
 template: splash
 editUrl: false
+head:
+  - tag: title
+    content: JCDS Asset Cache
 hero:
   title: Cloud content. Local speed.
 ---
@@ -14,22 +17,22 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 <div className="home-cards">
 <CardGrid>
   <Card title="Reuse package downloads">
-    The helper can share an active JCDS download across clients. Later requests can use the verified local copy.
+    Share one cloud download across multiple Macs. Later requests use the local copy, saving internet bandwidth.
   </Card>
   <Card title="Manage with Jamf Pro">
-    Deploy the installer and use computer-level profiles to manage the cache, TLS identity, storage, and reporting.
+    Deploy the cache through Jamf Pro and manage its settings with configuration profiles.
   </Card>
   <Card title="See delivery and cache activity">
-    Inspect package requests, delivered bytes, storage, and events in the app. Export metrics over HTTPS or by webhook.
+    See which packages are being requested, how much data the cache serves, and how much space it uses.
   </Card>
 </CardGrid>
 </div>
 
 ## How delivery works
 
-1. A managed Mac requests a package from the gateway over HTTPS.
-2. The gateway serves a published local copy if it has one. Otherwise the helper resolves the package with Jamf Pro and starts or joins a JCDS download.
-3. The helper verifies the package size and SHA3-512 digest before publishing it for later requests.
+1. A managed Mac requests a package from JCDS Asset Cache over the local network.
+2. JCDS Asset Cache serves a local copy when one is available. If the package is missing, it downloads it from Jamf Cloud Distribution Service.
+3. JCDS Asset Cache verifies and stores the download so other Macs can reuse it.
 
 [Follow the request flow](./understand/architecture/)
 

@@ -1,6 +1,6 @@
 ---
 title: "Verify your first cache hit"
-description: "Install JCDS Cacher, configure Jamf and TLS, and verify your first local cache hit."
+description: "Install JCDS Asset Cache, configure Jamf and TLS, and verify your first local cache hit."
 ---
 
 Set up one test cache Mac, then download the same Jamf Cloud Distribution Service (JCDS) package twice from a separate client. This proves that the cache can retrieve a package and serve it locally before you change any client policies.
@@ -22,7 +22,7 @@ The cache requires the JCDS v1 list and download-URL endpoints. Jamf marks these
 
 These steps use the app to configure a single Mac. For a Jamf-deployed cache Mac, follow the managed procedure and return here to verify the downloads. [Managed pilot](../deploy/jamf.md#deploy-the-cache-server)
 
-1. Open the PKG in Installer and authorize installation. Open **JCDS Cacher** from Applications.
+1. Open the PKG in Installer and authorize installation. Open **JCDS Asset Cache** from Applications.
 2. Open **Services (Dienste)**. If macOS requests approval, allow **JCDS Asset Cache Services** under **System Settings → General → Login Items & Extensions**. The HTTPS listener may still be unconfigured at this stage. [Check background services](../operate/cache.md#check-background-services)
 3. In **Settings (Einstellungen) → Jamf**, enter the tenant’s HTTPS origin in **Jamf-Pro-URL**, for example `https://tenant.example.org`, and enter the **Client-ID**. Click **Apply (Übernehmen)**. In the **Client-Secret** row, click **Hinterlegen …**, enter the secret and click **Im Schlüsselbund speichern**. Authorize the change when prompted.
 4. Click **Test authentication (Authentifizierung testen)**. **Jamf Pro hat die Zugangsdaten akzeptiert** confirms that the saved credentials obtained an OAuth token. Step 3 below verifies catalog access and package delivery.
@@ -30,7 +30,7 @@ These steps use the app to configure a single Mac. For a Jamf-deployed cache Mac
 
 The initial setup view points you to the Jamf settings before the cache has its first active configuration.
 
-![JCDS Cacher before the Jamf Pro settings are configured](../../../assets/setup.png)
+![JCDS Asset Cache before the Jamf Pro settings are configured](../../../assets/setup.png)
 
 ## 3. Verify a cold request and a local hit
 

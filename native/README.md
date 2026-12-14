@@ -1,4 +1,4 @@
-# JCDS Cacher development
+# JCDS Asset Cache development
 
 The SwiftUI admin app and Swift package target Apple Silicon and macOS 26 or newer. Use Xcode 27 to build the app, as in the release and CI builds. Run the following commands from `native/`.
 

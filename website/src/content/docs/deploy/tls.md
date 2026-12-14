@@ -10,9 +10,26 @@ description: "Export a CSR and activate a trusted server certificate locally or 
 1. Set **Hostname des Cachers** to the DNS name clients use. Add any other DNS names under **Erforderliche Zertifikatsnamen (SAN)**, or set both values through MDM. Apply local changes. In **Settings → TLS**, check the DNS names displayed in the CSR section and choose **CSR exportieren …**. For renewal, choose **CSR neu erzeugen** before exporting. Both operations use the gateway’s existing private key. [CSR CLI](../reference/http-cli.md#certificate-signing-request-cli)
 2. Have your CA issue a TLS server certificate from that CSR with the required DNS SANs. For a private CA, install its root trust on the cache Mac before activating the certificate, and on clients before they connect. The gateway validates the managed certificate on the cache Mac even if clients already trust it. [Apple root certificate payload](https://developer.apple.com/documentation/devicemanagement/certificateroot)
 
+### Sign the request with Jamf Pro’s built-in CA
+
+Use the certificate signing request (CSR) exported from JCDS Asset Cache. The app keeps the matching private key on the cache Mac.
+
+1. In Jamf Pro, go to **Settings → Global → PKI Certificates → Management Certificate Template**. Open **Built-in CA** if your version shows that tab.
+2. Choose **Create Certificate from CSR** and paste the full PEM request, including its opening and closing lines.
+3. Select **Web Server Certificate**. Click **Create** and save the downloaded PEM as `server.pem`. [Jamf’s CSR signing instructions](https://learn.jamf.com/r/en-US/technical-articles/Creating_a_Signing_Certificate_Using_the_Jamf_Pro_Built-in_CA)
+4. In the built-in CA settings, choose **Download CA Certificate**. If the issuer is not already trusted for HTTPS, deploy the matching root separately to the cache Mac and the clients that will use it. [Jamf’s CA download instructions](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Downloading_the_Built-in_CA_Certificate)
+
+Before installing the certificate, check that it contains every requested DNS subject alternative name (SAN) and is valid for TLS server authentication.
+
+```bash
+openssl x509 -in server.pem -noout -text
+```
+
+If your Jamf instance rejects the app’s P-256 request or issues a certificate without the required names, use a CA that can issue a server certificate from the same CSR.
+
 ## Install the signed chain
 
-Build a PEM chain with the server certificate first and each intermediate after it, beginning with the issuer of the server certificate. The root is a separate trust payload. If the root signed the server certificate directly, use only the server PEM in the chain.
+Build a PEM chain with the server certificate first and each intermediate after it, beginning with the issuer of the server certificate. The root is a separate trust payload. If the root signed the server certificate directly, omit `intermediate.pem` from the command below.
 
 ```bash
 awk '1' server.pem intermediate.pem > jcds-chain.pem

@@ -1,6 +1,6 @@
 # Configuration and MDM reference
 
-This guide moved to the [JCDS Cacher documentation site](https://fabianhartmann2.github.io/JCDS-ContentCache/reference/configuration/). [Read the Markdown in this repository](../website/src/content/docs/reference/configuration.mdx).
+This guide moved to the [JCDS Asset Cache documentation site](https://fabianhartmann2.github.io/JCDS-ContentCache/reference/configuration/). [Read the Markdown in this repository](../website/src/content/docs/reference/configuration.mdx).
 
 <a id="netzwerk-und-cache"></a>
 <a id="tso-fix-bei-langsamen-downloads"></a>
