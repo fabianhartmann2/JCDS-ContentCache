@@ -71,3 +71,30 @@ site-search button[data-open-modal] > kbd {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.feature-cards .card {
+  border-color: var(--sl-color-hairline);
+  padding: clamp(1.1rem, 2vw, 1.6rem);
+}
+
+.feature-cards .title {
+  align-items: center;
+  gap: 0.75rem;
+  font-size: clamp(1.05rem, 1.4vw, 1.2rem);
+}
+
+.feature-cards .card .icon {
+  box-sizing: content-box;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0.55rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background-color: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+}
+
+@media (min-width: 55rem) {
+  .feature-cards > .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .feature-cards .title { flex-direction: column; align-items: flex-start; }
+}

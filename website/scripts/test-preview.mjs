@@ -48,6 +48,106 @@ async function accessibility(page, label) {
   assert.deepEqual(violations.map(({ id, nodes }) => ({ id, elements: nodes.map(({ target }) => target) })), [], label);
 }
 
+async function deliveryFlow(page, { compact = false, staticOnly = false, watchMotion = false } = {}) {
+  const diagram = page.getByRole('img', { name: 'Package delivery architecture' });
+  await diagram.scrollIntoViewIfNeeded();
+  assert.equal(await diagram.count(), 1);
+  assert.match(await diagram.getAttribute('class'), compact ? /--compact/ : /--wide/);
+  assert.deepEqual(await diagram.locator('.node-title, .storage-title').allTextContents(),
+    ['Jamf Pro', 'Jamf Cloud', 'JCDS Asset Cache', 'Verify & store', 'Managed Macs']);
+  assert.match(await diagram.locator('desc').textContent(),
+    /cache hit.+local copy.+cache miss.+signed download URL.+Jamf Pro API.+download.+Jamf Cloud.+verifies/s);
+
+  const geometry = await diagram.evaluate((svg) => {
+    const axis = svg.classList.contains('flow-diagram--compact') ? 'y' : 'x';
+    const nodeOrder = [...svg.querySelectorAll('.node')]
+      .sort((first, second) => first.getBoundingClientRect()[axis] - second.getBoundingClientRect()[axis])
+      .map((node) => node.querySelector('.node-title').textContent);
+    const rails = Object.fromEntries([...svg.querySelectorAll('.rail')].map((rail) => {
+      const start = rail.getPointAtLength(0);
+      const end = rail.getPointAtLength(rail.getTotalLength());
+      return [rail.classList[1], Math.sign(end[axis] - start[axis])];
+    }));
+    const clippedLabels = [...svg.querySelectorAll('.node text')].filter((label) => {
+      const card = label.closest('.node').querySelector('.node-surface').getBBox();
+      const text = label.getBBox();
+      const offset = label.parentNode.transform.baseVal.getItem(0).matrix;
+      const nested = label.parentNode === label.closest('.node') ? 0 : offset.e;
+      return text.x + text.width + nested > card.width - 7;
+    }).map((label) => label.textContent);
+    const animatedParts = [...svg.querySelectorAll('.data-pulse, .flow-status')];
+    return {
+      nodeOrder,
+      rails,
+      clippedLabels,
+      motionPaths: [...svg.querySelectorAll('animateMotion mpath')].map((path) =>
+        path.getAttribute('href').split('-').pop()),
+      staticOnly: animatedParts.every((part) => {
+        const style = getComputedStyle(part);
+        return style.display === 'none' || Number(style.opacity) === 0;
+      }),
+    };
+  });
+  assert.deepEqual(geometry.nodeOrder, compact
+    ? ['Jamf Pro', 'Jamf Cloud', 'JCDS Asset Cache', 'Managed Macs']
+    : ['Managed Macs', 'JCDS Asset Cache', 'Jamf Pro', 'Jamf Cloud']);
+  const direction = compact ? 1 : -1;
+  assert.deepEqual(geometry.rails, {
+    api: -direction,
+    url: direction,
+    fetch: -direction,
+    upstream: direction,
+    delivery: direction,
+    request: -direction,
+  });
+  assert.deepEqual(geometry.clippedLabels, []);
+  assert.deepEqual(geometry.motionPaths, ['request', 'delivery', 'request', 'api', 'url', 'fetch', 'upstream', 'delivery']);
+  if (staticOnly) {
+    assert(geometry.staticOnly, 'The static diagram has no visible motion.');
+    assert.equal(await page.getByRole('button', { name: /animation/i }).count(), 0);
+  }
+  if (watchMotion) {
+    const phases = await diagram.locator('[data-flow-status] animate').evaluateAll(([hit, miss]) => ({
+      hitEnd: Number(hit.getAttribute('keyTimes').split(';')[1]),
+      missStart: Number(miss.getAttribute('keyTimes').split(';')[1]),
+      duration: hit.getSimpleDuration(),
+    }));
+    assert(Math.abs((phases.missStart - phases.hitEnd) * phases.duration - 0.8) < 0.01,
+      'The cache hit and cache miss must be separated by a short pause.');
+
+    await page.waitForFunction(() => {
+      const hit = document.querySelector('.flow-diagram--wide [data-flow-status="hit"]');
+      return Number(getComputedStyle(hit).opacity) === 1;
+    });
+    await page.waitForFunction(() => {
+      const diagram = document.querySelector('.flow-diagram--wide');
+      return [...diagram.querySelectorAll('.data-pulse, .flow-status')]
+        .every((part) => Number(getComputedStyle(part).opacity) === 0);
+    });
+
+    // A cache miss can deliver bytes locally while the upstream transfer is still active.
+    await page.waitForFunction(() => {
+      const diagram = document.querySelector('.flow-diagram--wide');
+      const pulses = [...diagram.querySelectorAll('.data-pulse')];
+      const miss = diagram.querySelector('[data-flow-status="miss"]');
+      return Number(getComputedStyle(miss).opacity) === 1
+        && pulses.slice(-2).every((pulse) => Number(getComputedStyle(pulse).opacity) > 0.5);
+    });
+
+    await page.getByRole('button', { name: 'Pause animation' }).press('Enter');
+    const heldTime = await diagram.evaluate((svg) => svg.getCurrentTime());
+    assert(await diagram.evaluate((svg) => svg.animationsPaused()), 'Pause holds the SVG timeline.');
+    await page.getByRole('button', { name: 'Resume animation' }).press('Enter');
+    await page.waitForFunction(() => {
+      const diagram = document.querySelector('.flow-diagram--wide');
+      const hit = diagram.querySelector('[data-flow-status="hit"]');
+      return Number(getComputedStyle(hit).opacity) === 1;
+    });
+    assert(await diagram.evaluate((svg) => svg.getCurrentTime()) > heldTime,
+      'Resuming must play the next cycle.');
+  }
+}
+
 try {
   let ready = false;
   for (let attempt = 0; attempt < 100 && !ready && server.exitCode === null; attempt++) {
@@ -78,6 +178,8 @@ try {
   assert(await page.locator('.overview-light').evaluate((image) => image.decode().then(() => image.naturalWidth > 0)));
   assert.equal(await page.getByRole('link', { name: 'View Releases' }).getAttribute('href'),
     'https://github.com/fabianhartmann2/JCDS-ContentCache/releases');
+  assert.equal(await page.locator('.feature-cards .card .icon:visible').count(), 3);
+  await deliveryFlow(page, { watchMotion: true });
   await accessibility(page, 'light homepage');
   await screenshot(page, 'home-light');
 
@@ -85,8 +187,17 @@ try {
   await theme.selectOption('dark');
   await page.locator('html[data-theme="dark"] .overview-dark').waitFor({ state: 'visible' });
   assert(await page.locator('.overview-dark').evaluate((image) => image.decode().then(() => image.naturalWidth > 0)));
+  await deliveryFlow(page);
   await accessibility(page, 'dark homepage');
   await screenshot(page, 'home-dark');
+
+  await page.setViewportSize({ width: 820, height: 1024 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await deliveryFlow(page, { staticOnly: true });
+  await accessibility(page, 'tablet homepage with reduced motion');
+  await screenshot(page, 'home-tablet-reduced-motion');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   await page.getByRole('link', { name: /^get started$/i }).click();
   await page.getByRole('heading', { level: 1, name: 'Verify your first cache hit' }).waitFor();
@@ -162,11 +273,29 @@ try {
     Promise.all(images.map((image) => image.decode())).then(() => images.every((image) => image.naturalWidth > 0))));
   await screenshot(page, 'architecture-dark');
 
-  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: 'light',
+  });
   const phone = await mobile.newPage();
   await goto(phone, '/');
+  await deliveryFlow(phone, { compact: true });
+  assert(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The homepage diagram overflows at mobile width.');
   await accessibility(phone, 'mobile homepage');
   await screenshot(phone, 'home-mobile');
+
+  const noScript = await browser.newContext({ viewport: { width: 320, height: 768 }, javaScriptEnabled: false });
+  try {
+    const staticPage = await noScript.newPage();
+    await goto(staticPage, '/');
+    await deliveryFlow(staticPage, { compact: true, staticOnly: true });
+  } finally {
+    await noScript.close();
+  }
+
   await goto(phone, '/reference/configuration/');
   assert(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'The reference overflows at mobile width.');
   await phone.getByRole('button', { name: /menu/i }).click();

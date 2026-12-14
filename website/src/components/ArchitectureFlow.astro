@@ -1,0 +1,414 @@
+---
+interface Props {
+  /** A page-unique prefix for the SVG definitions. */
+  id: string;
+}
+
+const { id } = Astro.props;
+const nodes = [
+  { icon: 'jamf', title: 'Jamf Pro', detail: 'Package API' },
+  { icon: 'cloud', title: 'Jamf Cloud', detail: 'Distribution Service' },
+  { icon: 'cache', title: 'JCDS Asset Cache', detail: 'Cache hit · serve the local copy' },
+  { icon: 'mac', title: 'Managed Macs', detail: 'HTTPS package delivery' },
+];
+const layouts = [
+  {
+    name: 'wide', width: 1000, height: 322,
+    cards: [
+      { x: 762, y: 28, w: 210, h: 112, textX: 18, textY: 77 },
+      { x: 762, y: 182, w: 210, h: 112, textX: 18, textY: 77 },
+      { x: 364, y: 45, w: 272, h: 232, textX: 18, textY: 86 },
+      { x: 28, y: 103, w: 210, h: 116, textX: 18, textY: 77 },
+    ],
+    store: { y: 133, h: 81 },
+    indicator: { x: 28, y: 28 },
+    paths: {
+      api: 'M 636 78 C 686 78 712 73 762 73',
+      url: 'M 762 112 C 711 112 688 120 636 120',
+      fetch: 'M 636 190 C 687 190 711 219 762 219',
+      upstream: 'M 762 263 C 710 263 687 247 636 247',
+      delivery: 'M 364 146 C 308 146 289 156 238 156',
+      request: 'M 238 194 C 289 194 308 213 364 213',
+    },
+    labels: {
+      miss: { x: 699, y: 40 },
+      api: { x: 699, y: 63 },
+      url: { x: 699, y: 105 },
+      fetch: { x: 699, y: 184 },
+      upstream: { x: 699, y: 278 },
+      delivery: { x: 301, y: 126 },
+      request: { x: 301, y: 232 },
+    },
+  },
+  {
+    name: 'compact', width: 360, height: 608,
+    cards: [
+      { x: 16, y: 28, w: 155, h: 111, textX: 17, textY: 76 },
+      { x: 189, y: 28, w: 155, h: 111, textX: 17, textY: 76 },
+      { x: 26, y: 246, w: 308, h: 145, textX: 69, textY: 35 },
+      { x: 33, y: 494, w: 294, h: 76, textX: 69, textY: 33 },
+    ],
+    store: { y: 73, h: 57 },
+    indicator: { x: 106, y: 578 },
+    paths: {
+      api: 'M 43 246 C 43 204 44 175 44 139',
+      url: 'M 147 139 C 147 174 146 209 146 246',
+      fetch: 'M 214 246 C 214 208 215 176 215 139',
+      upstream: 'M 318 139 C 318 175 310 209 310 246',
+      delivery: 'M 115 391 C 115 431 86 454 86 494',
+      request: 'M 253 494 C 253 456 271 427 271 391',
+    },
+    labels: {
+      miss: { x: 180, y: 18 },
+      api: { x: 95, y: 176 },
+      url: { x: 95, y: 199 },
+      fetch: { x: 265, y: 176 },
+      upstream: { x: 264, y: 199 },
+      delivery: { x: 165, y: 431 },
+      request: { x: 193, y: 466 },
+    },
+  },
+] as const;
+
+const rails = ['api', 'url', 'fetch', 'upstream', 'delivery', 'request'] as const;
+const railText = {
+  api: 'API request',
+  url: 'Signed URL',
+  fetch: 'HTTPS GET',
+  upstream: 'Cloud download',
+  delivery: 'Local delivery',
+  request: 'HTTPS request',
+};
+// Leave the diagram still between the hit and miss and before the loop restarts.
+const flowPause = 0.8;
+const hitDelivery = { rail: 'delivery', delay: 0.65, duration: 0.62 } as const;
+const hitEndsAt = hitDelivery.delay + hitDelivery.duration;
+const missStartsAt = hitEndsAt + flowPause;
+const missDelivery = { rail: 'delivery', delay: missStartsAt + 2.29, duration: 0.84 } as const;
+const missEndsAt = missDelivery.delay + missDelivery.duration;
+const cycleDuration = missEndsAt + flowPause;
+const pulses = [
+  { rail: 'request', delay: 0.08, duration: 0.48 },
+  hitDelivery,
+  { rail: 'request', delay: missStartsAt, duration: 0.48 },
+  { rail: 'api', delay: missStartsAt + 0.53, duration: 0.42 },
+  { rail: 'url', delay: missStartsAt + 0.99, duration: 0.39 },
+  { rail: 'fetch', delay: missStartsAt + 1.44, duration: 0.38 },
+  { rail: 'upstream', delay: missStartsAt + 1.87, duration: 0.98 },
+  missDelivery,
+] as const;
+const indicators = [
+  { name: 'hit', text: 'Flow · Cache hit', color: 'delivery', values: '1;0;0', times: `0;${hitEndsAt / cycleDuration};1` },
+  { name: 'miss', text: 'Flow · Cache miss', color: 'upstream', values: '0;1;0;0', times: `0;${missStartsAt / cycleDuration};${missEndsAt / cycleDuration};1` },
+];
+---
+
+<figure class="architecture-flow" id={id}>
+  {layouts.map(({ name, width, height, cards, store, indicator, paths, labels }) => {
+    const svgId = (key: string) => `${id}-${name}-${key}`;
+    const paint = (key: string) => `url(#${svgId(key)})`;
+    const reference = (key: string) => `#${svgId(key)}`;
+    return (
+      <svg
+        class:list={['flow-diagram', `flow-diagram--${name}`]}
+        data-architecture-flow
+        viewBox={`0 0 ${width} ${height}`}
+        width={width}
+        height={height}
+        role="img"
+        aria-labelledby={svgId('title')}
+        aria-describedby={svgId('description')}
+      >
+        <title id={svgId('title')}>Package delivery architecture</title>
+        <desc id={svgId('description')}>
+          Managed Macs request packages over HTTPS from JCDS Asset Cache. On a cache hit, the cache
+          serves the local copy. On a cache miss, it requests a signed download URL from the Jamf Pro API.
+          It uses that URL to download the package over HTTPS from Jamf Cloud Distribution Service
+          and can stream it to Macs as it arrives. The cache verifies the completed package before
+          storing it for later requests.
+        </desc>
+
+        <defs>
+          <radialGradient id={svgId('panel')} cx="50%" cy="42%" r="68%">
+            <stop class="panel-halo" />
+            <stop offset="1" class="panel-edge" />
+          </radialGradient>
+          <linearGradient id={svgId('card')} x2="0%" y2="100%">
+            <stop class="card-top" />
+            <stop offset="1" class="card-bottom" />
+          </linearGradient>
+          <linearGradient id={svgId('cache-card')} x2="0%" y2="100%">
+            <stop class="cache-top" />
+            <stop offset="1" class="card-bottom" />
+          </linearGradient>
+          <pattern id={svgId('dot-grid')} width="17" height="17" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" class="grid-dot" />
+          </pattern>
+          <filter id={svgId('shadow')} x="-15%" y="-20%" width="130%" height="150%" color-interpolation-filters="sRGB">
+            <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#061325" flood-opacity="0.14" />
+          </filter>
+          <filter id={svgId('glow')} filterUnits="userSpaceOnUse" x="-25" y="-10" width="38" height="20" color-interpolation-filters="sRGB">
+            <feGaussianBlur stdDeviation="2.4" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+          {rails.map((rail) => (
+            <marker id={svgId(`${rail}-tip`)} viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+              <path d="M 1 1 L 7 4 L 1 7" class:list={['rail-tip', rail]} />
+            </marker>
+          ))}
+          <g id={svgId('jamf')} class="line-icon">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+            <path d="M3.5 8.5h17m-11 3-2 2 2 2m5-4 2 2-2 2" />
+          </g>
+          <g id={svgId('cloud')} class="line-icon">
+            <path d="M7 18H6a4 4 0 0 1-.25-8A6 6 0 0 1 17.1 8.6a4.7 4.7 0 0 1 .9 9.4h-1" />
+            <path d="M12 12v8m-3-3 3 3 3-3" />
+          </g>
+          <g id={svgId('cache')} class="line-icon">
+            <rect x="3.5" y="4" width="17" height="6" rx="2" />
+            <rect x="3.5" y="14" width="17" height="6" rx="2" />
+            <path d="M7 7h.1M7 17h.1m5-10h5m-5 10h5" />
+          </g>
+          <g id={svgId('mac')} class="line-icon">
+            <rect x="5" y="4.5" width="14" height="12" rx="2" />
+            <path d="m5 15.5-2 3a1 1 0 0 0 .85 1.5h16.3a1 1 0 0 0 .85-1.5l-2-3" />
+          </g>
+          <g id={svgId('verify')} class="line-icon">
+            <path d="M12 3 5 6v5c0 4.4 2.8 7.9 7 10 4.2-2.1 7-5.6 7-10V6z" />
+            <path d="m9 12 2 2 4-4" />
+          </g>
+        </defs>
+
+        <rect x="0.5" y="0.5" width={width - 1} height={height - 1} rx="19" class="panel-outline" fill={paint('panel')} />
+        <rect x="1" y="1" width={width - 2} height={height - 2} rx="18.5" fill={paint('dot-grid')} />
+
+        {rails.map((rail) => (
+          <path id={svgId(rail)} class:list={['rail', rail]} d={paths[rail]} marker-end={paint(`${rail}-tip`)} />
+        ))}
+
+        <text class="label label-detail" x={labels.miss.x} y={labels.miss.y}>Cache miss</text>
+        {rails.map((rail) => (
+          <text class:list={['label', rail]} x={labels[rail].x} y={labels[rail].y}>{railText[rail]}</text>
+        ))}
+
+        {nodes.map(({ icon, title, detail }, index) => {
+          const { x, y, w, h, textX, textY } = cards[index];
+          const isCache = icon === 'cache';
+          return (
+            <g class:list={['node', `node--${icon}`]} transform={`translate(${x} ${y})`}>
+              <rect class="node-surface" width={w} height={h} rx="17"
+                fill={paint(isCache ? 'cache-card' : 'card')} filter={paint('shadow')} />
+              <g transform="translate(17 17)">
+                <rect class="icon-tile" width="38" height="38" rx="11" />
+                <use class="node-icon" href={reference(icon)} x="7" y="7" />
+              </g>
+              <text class="node-title" x={textX} y={textY}>{title}</text>
+              <text class="node-detail" x={textX} y={textY + 20}>{detail}</text>
+
+              {isCache && (
+                <g transform={`translate(17 ${store.y})`}>
+                  <rect width={w - 34} height={store.h} rx="11" class="storage-surface" />
+                  <use href={reference('verify')} class="storage-icon" x="11" y={store.h / 2 - 12} />
+                  <text class="storage-title" x="44" y={store.h / 2 - 3}>Verify &amp; store</text>
+                  <text class="node-detail" x="44" y={store.h / 2 + 15}>Reuse on later requests</text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+
+        {pulses.map(({ rail, delay, duration }) => {
+          const start = delay / cycleDuration;
+          const end = (delay + duration) / cycleDuration;
+          const fadeIn = (delay + duration * 0.16) / cycleDuration;
+          const fadeOut = (delay + duration * 0.77) / cycleDuration;
+          return (
+            <g class:list={['data-pulse', rail]} aria-hidden="true" opacity="0">
+              <path d="M-13 0H0" class="pulse-trail" filter={paint('glow')} />
+              <circle r="2.5" class="pulse-head" />
+              <animateMotion begin="indefinite" dur={`${cycleDuration}s`} repeatCount="indefinite"
+                calcMode="linear" rotate="auto" keyPoints="0;0;1;1" keyTimes={`0;${start};${end};1`}>
+                <mpath href={reference(rail)} />
+              </animateMotion>
+              <animate attributeName="opacity" begin="indefinite" dur={`${cycleDuration}s`} repeatCount="indefinite"
+                values="0;0;1;1;0;0" keyTimes={`0;${start};${fadeIn};${fadeOut};${end};1`} />
+            </g>
+          );
+        })}
+        {indicators.map(({ name, text, color, values, times }) => (
+          <g class:list={['flow-status', color]} data-flow-status={name} opacity="0"
+            transform={`translate(${indicator.x} ${indicator.y})`}>
+            <rect width="148" height="22" rx="11" />
+            <text x="74" y="15">{text}</text>
+            <animate attributeName="opacity" begin="indefinite" dur={`${cycleDuration}s`} repeatCount="indefinite"
+              calcMode="discrete" values={values} keyTimes={times} />
+          </g>
+        ))}
+      </svg>
+    );
+  })}
+  <button type="button" class="flow-control" data-flow-toggle hidden>Pause animation</button>
+</figure>
+
+<script>
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  for (const figure of document.querySelectorAll('.architecture-flow')) {
+    const control = figure.querySelector<HTMLButtonElement>('[data-flow-toggle]');
+    if (!control) continue;
+
+    const diagrams = figure.querySelectorAll<SVGSVGElement>('[data-architecture-flow]');
+    const visible = new Set<Element>();
+    const started = new WeakSet<SVGSVGElement>();
+    let paused = false;
+
+    const updatePlayback = () => {
+      control.hidden = motion.matches;
+      for (const diagram of diagrams) {
+        if (paused || motion.matches || !visible.has(diagram)) {
+          if (started.has(diagram)) diagram.pauseAnimations();
+          continue;
+        }
+
+        diagram.unpauseAnimations();
+        if (!started.has(diagram)) {
+          for (const animation of diagram.querySelectorAll<SVGAnimationElement>('animateMotion, animate')) {
+            animation.beginElement();
+          }
+          started.add(diagram);
+        }
+      }
+    };
+
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, intersectionRatio } of entries) {
+        if (intersectionRatio >= 0.3) visible.add(target);
+        else visible.delete(target);
+      }
+      updatePlayback();
+    }, { threshold: 0.3 });
+
+    control.addEventListener('click', () => {
+      paused = !paused;
+      control.textContent = paused ? 'Resume animation' : 'Pause animation';
+      updatePlayback();
+    });
+    motion.addEventListener('change', updatePlayback);
+    for (const diagram of diagrams) observer.observe(diagram);
+    updatePlayback();
+  }
+</script>
+
+<style>
+  .architecture-flow {
+    --flow-upstream: light-dark(#6751a6, #bca3ff);
+    --flow-local: var(--sl-color-accent);
+    --flow-request: var(--sl-color-gray-2);
+    container-type: inline-size;
+    margin-inline: 0;
+  }
+
+  .flow-diagram {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: var(--sl-font);
+  }
+
+  .flow-diagram--wide { display: none; }
+  .flow-diagram--compact { max-width: 29rem; margin-inline: auto; }
+
+  .flow-control {
+    display: block;
+    margin: 0.45rem max(0px, calc((100% - 29rem) / 2)) 0 auto;
+    min-height: 2rem;
+    min-width: 8.5rem;
+    padding: 0.25rem 0.65rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    background: var(--sl-color-bg-nav);
+    color: var(--sl-color-gray-2);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .flow-control:hover { color: var(--sl-color-white); }
+  .flow-control[hidden] { display: none; }
+
+  @container (min-width: 47rem) {
+    .flow-diagram--wide { display: block; }
+    .flow-diagram--compact { display: none; }
+    .flow-control { margin-inline-end: 0; }
+  }
+
+  .panel-halo { stop-color: color-mix(in srgb, var(--sl-color-bg-nav), var(--sl-color-accent-low) 48%); }
+  .panel-edge { stop-color: var(--sl-color-bg-nav); }
+  .panel-outline { stroke: var(--sl-color-hairline); }
+  .grid-dot { fill: var(--flow-local); opacity: 0.19; }
+  .card-top { stop-color: color-mix(in srgb, var(--sl-color-bg), var(--sl-color-gray-4) 5%); }
+  .card-bottom { stop-color: var(--sl-color-bg); }
+  .cache-top { stop-color: color-mix(in srgb, var(--sl-color-bg), var(--sl-color-accent-low) 62%); }
+
+  .node-surface { stroke: var(--sl-color-hairline); }
+  .node--cache .node-surface { stroke: color-mix(in srgb, var(--flow-local), var(--sl-color-hairline) 46%); }
+  .icon-tile { fill: var(--sl-color-accent-low); }
+  .node--cloud .icon-tile { fill: color-mix(in srgb, var(--flow-upstream) 13%, var(--sl-color-bg)); }
+  .node--cache .icon-tile { fill: var(--flow-local); }
+  .node-icon { color: var(--sl-color-accent-high); }
+  .node--cloud .node-icon { color: var(--flow-upstream); }
+  .node--cache .node-icon { color: var(--sl-color-black); }
+
+  .line-icon, .rail-tip {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .storage-surface {
+    fill: color-mix(in srgb, var(--sl-color-accent-low) 33%, var(--sl-color-bg));
+    stroke: var(--sl-color-hairline);
+  }
+
+  .storage-icon { color: var(--sl-color-accent-high); }
+  .node-title { fill: var(--sl-color-white); font-size: 21px; font-weight: 700; }
+  .flow-diagram--wide .node--cache .node-title { font-size: 24px; }
+  .node-detail { fill: var(--sl-color-gray-2); font-size: 14px; }
+  .storage-title { fill: var(--sl-color-white); font-size: 15px; font-weight: 650; }
+
+  .upstream, .fetch { color: var(--flow-upstream); }
+  .delivery { color: var(--flow-local); }
+  .request, .api, .url { color: var(--flow-request); }
+
+  .rail {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-opacity: 0.64;
+  }
+
+  .rail.request, .rail.api, .rail.fetch { stroke-width: 1.35; stroke-dasharray: 3 4; }
+  .label { text-anchor: middle; fill: currentColor; font-size: 14px; font-weight: 650; }
+  .label-detail { fill: var(--sl-color-gray-2); font-size: 13px; font-weight: 500; }
+  .flow-diagram--compact .label.upstream { font-size: 12px; }
+  .flow-diagram--compact .node--cloud .node-detail { font-size: 13px; }
+
+  .data-pulse { pointer-events: none; }
+  .pulse-trail { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+  .pulse-head { fill: currentColor; }
+  .flow-status { pointer-events: none; }
+  .flow-status rect { fill: var(--sl-color-bg); stroke: currentColor; stroke-opacity: 0.5; }
+  .flow-status text { fill: currentColor; text-anchor: middle; font-size: 12px; font-weight: 650; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .data-pulse, .flow-status, .flow-control { display: none; }
+  }
+
+  @media (forced-colors: active) {
+    .rail, .rail-tip, .node-surface, .storage-surface, .line-icon { stroke: CanvasText; }
+    .label, .label-detail, .node-title, .node-detail, .storage-title { fill: CanvasText; }
+    .node-surface, .storage-surface, .icon-tile { fill: Canvas; }
+    .grid-dot, .data-pulse, .flow-status { display: none; }
+  }
+</style>

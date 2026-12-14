@@ -11,18 +11,19 @@ hero:
 ---
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import ArchitectureFlow from '../../components/ArchitectureFlow.astro';
 
 ## What the cache does
 
-<div className="home-cards">
+<div className="home-cards feature-cards">
 <CardGrid>
-  <Card title="Reuse package downloads">
+  <Card title="Reuse package downloads" icon="cloud-download">
     Share one cloud download across multiple Macs. Later requests use the local copy, saving internet bandwidth.
   </Card>
-  <Card title="Manage with Jamf Pro">
+  <Card title="Manage with Jamf Pro" icon="setting">
     Deploy the cache through Jamf Pro and manage its settings with configuration profiles.
   </Card>
-  <Card title="See delivery and cache activity">
+  <Card title="See delivery and cache activity" icon="analytics">
     See which packages are being requested, how much data the cache serves, and how much space it uses.
   </Card>
 </CardGrid>
@@ -30,9 +31,11 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 ## How delivery works
 
-1. A managed Mac on a network segment assigned to the cache requests a package from JCDS Asset Cache.
-2. JCDS Asset Cache serves a local copy when one is available. If the package is missing, it downloads it from Jamf Cloud Distribution Service.
-3. JCDS Asset Cache verifies and stores the download so other Macs can reuse it.
+Managed Macs request packages from the cache assigned to their Jamf Pro network segment.
+
+<ArchitectureFlow id="package-delivery" />
+
+On a cache miss, Macs can start receiving the package while it downloads from Jamf Cloud Distribution Service (JCDS). The cache verifies the completed download before publishing a local copy.
 
 [Follow the request flow](./understand/architecture/)
 
