@@ -84,7 +84,7 @@ struct CacheMetricWidget: Widget {
 
 struct CacheChartWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "cache.chart", intent: CacheChartIntent.self, provider: ChartProvider()) { entry in
+        AppIntentConfiguration(kind: WidgetMetrics.chartKind, intent: CacheChartIntent.self, provider: ChartProvider()) { entry in
             CacheChartWidgetView(entry: entry)
                 .containerBackground(for: .widget) { CacheWidgetBackground() }
         }

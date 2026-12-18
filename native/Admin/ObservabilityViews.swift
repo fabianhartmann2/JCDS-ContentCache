@@ -9,6 +9,7 @@ struct ObservabilityOverview: View {
     let freshness: DataFreshness
     let activeClientDownloads: Int?
     let activeJCDSDownloads: Int?
+    var readLiveCharts: ((Int) async throws -> LiveChartSnapshot?)?
     @State private var showsPressure = false
 
     var body: some View {
@@ -57,7 +58,7 @@ struct ObservabilityOverview: View {
                 }
                 Divider()
                 OverviewTimeSeries(interval: snapshot.interval, requestIntervalMinutes: snapshot.intervalMinutes,
-                                   demand: snapshot.demand, activity: snapshot.downloadActivity)
+                                   demand: snapshot.demand, activity: snapshot.downloadActivity, readLiveCharts: readLiveCharts)
                 Divider()
                 subnetChart
             }
@@ -185,29 +186,105 @@ private struct OverviewTimeSeries: View {
     let requestIntervalMinutes: Int
     let demand: [DemandInterval]
     let activity: DownloadActivityHistory?
+    let readLiveCharts: ((Int) async throws -> LiveChartSnapshot?)?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var diagram = Diagram.requests
     @State private var selection = ChartIntervalSelection()
+    @State private var chartOffset: Int?
+    @State private var detail: (offset: Int, snapshot: LiveChartSnapshot)?
+    @State private var failedOffset: Int?
+
+    private var showsLive: Bool { chartOffset != nil }
+    private var liveCharts: LiveChartSnapshot? { detail?.offset == chartOffset ? detail?.snapshot : nil }
+    private var liveUnavailable: Bool { chartOffset != nil && failedOffset == chartOffset }
+
+    private var chartInterval: DateInterval { (showsLive ? liveCharts?.interval : nil) ?? interval }
+    private var chartDemand: [DemandInterval] { showsLive ? liveCharts?.demand ?? [] : demand }
+    private var chartActivity: DownloadActivityHistory? { showsLive ? liveCharts?.downloadActivity : activity }
+    private var requestIntervalSeconds: Int { showsLive ? 1 : requestIntervalMinutes * 60 }
 
     private var timeDomain: ClosedRange<Date> {
-        let firstRequest = demand.first?.time ?? interval.start
-        let firstDownload = activity?.points.first?.start ?? interval.start
-        return min(interval.start, firstRequest, firstDownload)...interval.end
+        let firstRequest = chartDemand.first?.time ?? chartInterval.start
+        let firstDownload = chartActivity?.points.first?.start ?? chartInterval.start
+        return min(chartInterval.start, firstRequest, firstDownload)...chartInterval.end
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Text("Zeitverlauf").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Picker("Diagramm im Zeitverlauf", selection: $diagram) {
-                    Text("Paketabrufe").tag(Diagram.requests)
-                    Text("Laufende Downloads").tag(Diagram.downloads)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    heading
+                    Spacer(minLength: 0)
+                    HStack(spacing: 12) { chartControls }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                VStack(alignment: .leading, spacing: 8) {
+                    heading
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { chartControls }
+                        VStack(alignment: .leading, spacing: 8) { chartControls }
+                    }
+                }
             }
-            switch diagram {
+            if showsLive, liveUnavailable || (chartOffset == 0 && scenePhase != .active) {
+                Text(liveUnavailable ? "Sekundenansicht konnte nicht aktualisiert werden." : "Sekundenansicht pausiert.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if showsLive, liveCharts == nil, !liveUnavailable {
+                ProgressView("Sekundenwerte werden geladen …")
+                    .frame(maxWidth: .infinity, minHeight: 208)
+            } else {
+                series
+            }
+        }
+        .onChange(of: requestIntervalMinutes) { selection = ChartIntervalSelection() }
+        .onChange(of: diagram) { selection = ChartIntervalSelection() }
+        .onChange(of: chartOffset) { selection = ChartIntervalSelection() }
+        .task(id: scenePhase == .active ? chartOffset : nil) {
+            guard let offset = chartOffset, scenePhase == .active, let readLiveCharts else { return }
+            while !Task.isCancelled {
+                let snapshot = try? await readLiveCharts(offset)
+                guard !Task.isCancelled else { return }
+                if let snapshot {
+                    detail = (offset, snapshot)
+                    failedOffset = nil
+                    if offset != 0 { return }
+                } else {
+                    failedOffset = offset
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+    }
+
+    private var heading: some View {
+        Text("Zeitverlauf").font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var chartControls: some View {
+        Picker("Diagramm im Zeitverlauf", selection: $diagram) {
+            Text("Paketabrufe").tag(Diagram.requests)
+            Text("Laufende Downloads").tag(Diagram.downloads)
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        if readLiveCharts != nil {
+            Picker("Zeitraum des Diagramms", selection: $chartOffset) {
+                Text("Gewählter Zeitraum").tag(nil as Int?)
+                Divider()
+                Text("Letzte 5 Min.").tag(Optional(0))
+                ForEach(Array(stride(from: 5, through: 55, by: 5)), id: \.self) { minutes in
+                    Text("Vor \(minutes)–\(minutes + 5) Min.").tag(Optional(minutes * 60))
+                }
+            }
+            .pickerStyle(.menu).labelsHidden().fixedSize()
+            .help("Sekundenansicht für beide Diagramme")
+        }
+    }
+
+    @ViewBuilder private var series: some View {
+        switch diagram {
             case .requests:
-                Text(requestIntervalMinutes == 1_440 ? "Anzahl pro Tag" : "Anzahl pro \(requestIntervalMinutes) Min.")
+                Text(showsLive ? "Anzahl pro Sekunde" : requestIntervalMinutes == 1_440
+                     ? "Anzahl pro Tag" : "Anzahl pro \(requestIntervalMinutes) Min.")
                     .font(.caption).foregroundStyle(.secondary)
                 demandChart
                 HStack(spacing: 16) {
@@ -218,40 +295,39 @@ private struct OverviewTimeSeries: View {
                 .font(.caption)
                 ChartIntervalReadout(text: requestReadout, pinned: selection.pinned != nil)
             case .downloads:
-                if let activity, !activity.points.isEmpty {
+                if let activity = chartActivity, !activity.points.isEmpty {
                     DownloadHistoryChart(activity: activity, timeDomain: timeDomain,
-                                         usesDateLabels: interval.duration > 86_400, selection: $selection)
+                                         usesDateLabels: chartInterval.duration > 86_400, selection: $selection)
                 } else {
                     ContentUnavailableView("Noch kein Download-Verlauf", systemImage: "chart.xyaxis.line",
                                            description: Text("Für den gewählten Zeitraum sind keine Messwerte verfügbar."))
                         .frame(maxWidth: .infinity, minHeight: 208)
                 }
-            }
         }
-        .onChange(of: requestIntervalMinutes) { selection = ChartIntervalSelection() }
-        .onChange(of: diagram) { selection = ChartIntervalSelection() }
     }
 
     private var nearestReadout: DemandInterval? {
         guard let time = selection.time else { return nil }
-        return demand.first { $0.time == time }
+        return chartDemand.first { $0.time == time }
     }
 
     private var requestReadout: String? {
         nearestReadout.map { point in
-            "\(point.time.formatted(.observabilityDateTime)) · \(point.requests.formatted()) Paketabrufe · \(point.cacheHits.formatted()) Treffer · \(point.downloads.formatted()) JCDS-Downloads · \(point.sharedRequests.formatted()) geteilt"
+            let stamp = point.time.formatted(showsLive ? .observabilityDateTime.second() : .observabilityDateTime)
+            return "\(stamp) · \(point.requests.formatted()) Paketabrufe · \(point.cacheHits.formatted()) Treffer · \(point.downloads.formatted()) JCDS-Downloads · \(point.sharedRequests.formatted()) geteilt"
         }
     }
 
     private var demandChart: some View {
+        let demand = chartDemand
         let peak = demand.reduce(0) { max($0, $1.requests, $1.cacheHits, $1.downloads) }
         return Chart {
             ForEach(RequestSeries.allCases) { series in
                 ForEach(demand) { point in
                     requestMark(series, point: point, at: point.time)
                 }
-                if let latest = demand.last, latest.time < interval.end {
-                    requestMark(series, point: latest, at: interval.end)
+                if let latest = demand.last, latest.time < chartInterval.end {
+                    requestMark(series, point: latest, at: chartInterval.end)
                         .accessibilityHidden(true)
                 }
             }
@@ -264,9 +340,9 @@ private struct OverviewTimeSeries: View {
                 }
             }
         }
-        .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: interval.duration > 86_400, peak: peak)
+        .chartTimelineAxes(timeDomain: timeDomain, usesDateLabels: chartInterval.duration > 86_400, peak: peak)
         .modifier(ChartIntervalInteraction(selection: $selection, times: demand.map(\.time),
-                                           bucketDuration: Double(requestIntervalMinutes * 60), readout: requestReadout))
+                                           bucketDuration: Double(requestIntervalSeconds), readout: requestReadout))
         .frame(height: 208)
         .accessibilityLabel("Paketabrufe, Cache-Treffer und JCDS-Downloads im Zeitverlauf")
     }
@@ -432,7 +508,8 @@ private struct DownloadHistoryChart: View {
     let usesDateLabels: Bool
     @Binding var selection: ChartIntervalSelection
 
-    private var intervalSeconds: TimeInterval { Double(activity.intervalMinutes * 60) }
+    private var intervalSeconds: TimeInterval { Double(activity.intervalSeconds) }
+    private var showsSeconds: Bool { activity.intervalSeconds == 1 }
 
     private var selectedPoint: DownloadActivityInterval? {
         guard let time = selection.time else { return nil }
@@ -442,13 +519,15 @@ private struct DownloadHistoryChart: View {
     private var readout: String? {
         selectedPoint.map { point in
             let jcds = point.jcds?.formatted() ?? "—"
-            return "\(point.start.formatted(.observabilityDateTime)) · An Clients \(point.clients.formatted()) · Von JCDS \(jcds)"
+            let clients = point.clients?.formatted() ?? "—"
+            let stamp = point.start.formatted(showsSeconds ? .observabilityDateTime.second() : .observabilityDateTime)
+            return "\(stamp) · An Clients \(clients) · Von JCDS \(jcds)"
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(activity.intervalMinutes == 1_440 ? "Gemessene Spitze je Serie und Tag" :
+            Text(showsSeconds ? "Spitze pro Sekunde" : activity.intervalMinutes == 1_440 ? "Gemessene Spitze je Serie und Tag" :
                     "Gemessene Spitze je Serie · Intervall \(activity.intervalMinutes) Min.")
                 .font(.caption).foregroundStyle(.secondary)
             chart
@@ -463,7 +542,7 @@ private struct DownloadHistoryChart: View {
 
     private var chart: some View {
         let selected = selectedPoint
-        let peak = activity.points.reduce(0) { max($0, $1.clients, $1.jcds ?? 0) }
+        let peak = activity.points.reduce(0) { max($0, $1.clients ?? 0, $1.jcds ?? 0) }
         return Chart {
             marks(for: .clients)
             marks(for: .jcds)
@@ -471,9 +550,11 @@ private struct DownloadHistoryChart: View {
                 RuleMark(x: .value("Auswahl", selected.start))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                PointMark(x: .value("Intervall", selected.start), y: .value("Gleichzeitige Downloads", selected.clients))
-                    .foregroundStyle(Source.clients.color)
-                    .accessibilityHidden(true)
+                if let clients = selected.clients {
+                    PointMark(x: .value("Intervall", selected.start), y: .value("Gleichzeitige Downloads", clients))
+                        .foregroundStyle(Source.clients.color)
+                        .accessibilityHidden(true)
+                }
                 if let jcds = selected.jcds {
                     PointMark(x: .value("Intervall", selected.start), y: .value("Gleichzeitige Downloads", jcds))
                         .foregroundStyle(Source.jcds.color)
@@ -498,6 +579,7 @@ private struct DownloadHistoryChart: View {
                 } else {
                     LineMark(x: .value("Intervall", value.id), y: .value("Gleichzeitige Downloads", value.count),
                              series: .value("Serie", "\(source.rawValue) \(segment.id.timeIntervalSince1970)"))
+                        .interpolationMethod(showsSeconds ? .stepEnd : .linear)
                         .foregroundStyle(source.color)
                         .lineStyle(StrokeStyle(lineWidth: 2, dash: source == .jcds ? [6, 3] : []))
                         .accessibilityLabel(source.rawValue)
@@ -516,6 +598,14 @@ private struct DownloadHistoryChart: View {
                 result[result.count - 1].values.append(sample)
             } else {
                 result.append(Segment(id: sample.id, values: [sample]))
+            }
+        }
+        if showsSeconds {
+            for index in result.indices {
+                if let last = result[index].values.last {
+                    let end = last.id.addingTimeInterval(intervalSeconds)
+                    result[index].values.append(Measurement(id: end, count: last.count))
+                }
             }
         }
         return result

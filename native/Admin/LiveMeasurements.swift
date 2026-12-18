@@ -1,6 +1,8 @@
+import AppKit
 import Foundation
 import Observation
 import PlatformIPC
+import WidgetKit
 
 struct TimeRange: Equatable {
     let hours: Int
@@ -128,6 +130,8 @@ final class LiveMeasurements {
     }
     @ObservationIgnored private var observationRequest = 0
     @ObservationIgnored private var statusRequest = 0
+    @ObservationIgnored private var chartWidgetNeedsReload = false
+    @ObservationIgnored private var chartWidgetReloadedAt: ContinuousClock.Instant?
     private(set) var repairingFolder = false
     private(set) var folderRepairMessage: String?
     private(set) var updatingGatewayPause = false
@@ -208,11 +212,31 @@ final class LiveMeasurements {
         guard !Task.isCancelled, request == observationRequest else { return }
         resolvedRange = range
         if let snapshot = response?.snapshot {
+            let previous = histories[range]?.snapshot
             histories[range] = History(range: range, snapshot: snapshot, receivedAt: .now)
             failedRange = nil
+            refreshChartWidget(with: snapshot, replacing: previous)
         } else {
             failedRange = range
         }
+    }
+
+    private func refreshChartWidget(with snapshot: ObservationSnapshot, replacing previous: ObservationSnapshot?) {
+        chartWidgetNeedsReload = chartWidgetNeedsReload
+            || previous?.demand != snapshot.demand
+            || previous?.downloadActivity != snapshot.downloadActivity
+            || previous?.links != snapshot.links
+            || previous?.linkSamples != snapshot.linkSamples
+            || previous?.subnets != snapshot.subnets
+
+        // WidgetKit schedules background updates. Coalesce changes observed
+        // by the foreground app without adding a second telemetry poll.
+        let now = ContinuousClock.now
+        guard NSApplication.shared.isActive, chartWidgetNeedsReload,
+              chartWidgetReloadedAt.map({ $0.duration(to: now) >= .seconds(60) }) ?? true else { return }
+        chartWidgetNeedsReload = false
+        chartWidgetReloadedAt = now
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetMetrics.chartKind)
     }
 
     func record(gateway: Status?, helper: Status?, at time: Date) {

@@ -20,6 +20,8 @@ root="$work/root"
 scripts="$work/scripts"
 app="Applications/JCDS Asset Cache.app"
 app_identifier=ch.appfruit.JCDSCacher
+cli="$app/Contents/MacOS/JCDSAssetCache"
+cli_identifier=ch.appfruit.JCDSAssetCache.CLI
 package_identifier=ch.appfruit.JCDSAssetCache
 prefix=ch.appfruit.jcds-cache.platform
 support="$root/Library/Application Support/$prefix"
@@ -70,11 +72,20 @@ else
         /usr/bin/plutil -lint "$definition"
     done
     /usr/bin/codesign --force --options runtime --timestamp --sign "$app_identity" "$services"
+    /usr/bin/install -m 0755 "$binaries/JCDSAssetCache" "$root/$cli"
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$app_identity" \
+        --identifier "$cli_identifier" "$root/$cli"
     /usr/bin/codesign --force --options runtime --timestamp --sign "$app_identity" \
         --entitlements Admin/PlatformAdmin.entitlements "$root/$app"
 fi
 /usr/bin/codesign --verify --strict --deep "$root/$app"
 /usr/bin/codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$root/$app"
+[[ -f "$root/$cli" && -x "$root/$cli" && ! -L "$root/$cli" ]] || {
+    echo "The app bundle must contain the JCDSAssetCache executable." >&2
+    exit 1
+}
+/usr/bin/codesign --verify --strict \
+    -R="anchor apple generic and identifier \"$cli_identifier\" and certificate leaf[subject.OU] = \"$team\"" "$root/$cli"
 
 if [[ -n ${JCDS_NOTARY_PROFILE:-} && -z ${JCDS_NOTARIZED_APP:-} ]]; then
     /usr/bin/ditto -c -k --keepParent "$root/$app" "$work/app.zip"
@@ -88,17 +99,9 @@ if [[ -n ${JCDS_SIGNED_APP_DIR:-} ]]; then
     /usr/bin/ditto "$root/$app" "$JCDS_SIGNED_APP_DIR/JCDS Cacher.app"
 fi
 
-# Install the signed command-line client at the standard local tools location.
-if [[ -n ${JCDS_NOTARIZED_APP:-} ]]; then
-    swift build -c release --product JCDSAssetCache
-    binaries=$(swift build -c release --show-bin-path)
-fi
-cli="$root/usr/local/bin/JCDSAssetCache"
+# Keep the same package payload path so an upgrade replaces the old CLI file.
 /usr/bin/install -d -m 0755 "$root/usr/local/bin"
-/usr/bin/install -m 0755 "$binaries/JCDSAssetCache" "$cli"
-/usr/bin/codesign --force --options runtime --timestamp --sign "$app_identity" \
-    --identifier ch.appfruit.JCDSAssetCache.CLI "$cli"
-/usr/bin/codesign --verify --strict -R="anchor apple generic and identifier \"ch.appfruit.JCDSAssetCache.CLI\" and certificate leaf[subject.OU] = \"$team\"" "$cli"
+/bin/ln -s "/$cli" "$root/usr/local/bin/JCDSAssetCache"
 
 /usr/bin/install -m 0755 scripts/pilot-package/configure-pilot "$support/configure-pilot"
 /usr/bin/install -m 0755 scripts/pilot-package/preinstall scripts/pilot-package/postinstall "$scripts/"

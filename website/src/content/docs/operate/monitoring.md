@@ -9,11 +9,19 @@ description: "Inspect package transfers, add desktop widgets, and use Unified Lo
 
 The service status and the last successful measurements refresh appear separately. If a refresh fails, the app marks the last result for that time range as stale. Click a chart to pin a sample, or move keyboard focus to the chart and use the left and right arrow keys. Press Escape to clear the selection. In **Measurements → Packages**, turn on **Only cached packages (Nur Pakete im Cache)** to limit the table to the current cache inventory.
 
+### Inspect recent activity by second
+
+In 0.5.43 or later, open **Overview → Timeline (Zeitverlauf)** and choose **Last 5 min. (Letzte 5 Min.)** in the chart’s time-range menu. Switch between **Package requests (Paketabrufe)** and **Ongoing downloads (Laufende Downloads)**. The app refreshes this window while it’s in the foreground. Use the earlier five-minute windows in the same menu to inspect the rest of the last hour. The summary figures above the charts follow the main time-range control.
+
+Package requests count recorded outcomes in each second. Ongoing downloads show the highest number of simultaneous transfers in each second, including transfers that start and finish within that second. Collection at this resolution begins with the upgrade. Seconds without a measurement appear as gaps in the ongoing downloads chart. After one hour the chart history uses minute summaries. Longer ranges group those minute summaries into wider intervals.
+
 ## Follow package transfers in Events
 
 In 0.5.39 or later, open **Events** and filter by **Package request (Paketabruf)**. **Paketübertragung gestartet** appears when the gateway starts delivering a package to a client, including a local hit or a shared download. The row shows the package name, source, and HTTP status. A separate event records the outcome and bytes transferred when delivery ends. Each request contributes to the totals once, when the gateway records its outcome.
 
 During a cache fill, the helper also records **JCDS-Download gestartet** under **JCDS download (JCDS-Download)**. Several client transfers can share that one fetch.
+
+From 0.5.43, package totals and events require a valid filename in the request path, such as `/packages/Example.pkg`. A request for `/packages` or `/packages/` without a filename is excluded. A request for a named but missing package still records a failed package request.
 
 ![Events filtered to package requests, with a local-cache transfer start selected](../../../assets/events.png)
 
@@ -39,7 +47,7 @@ To change a widget, Control-click it and choose **Edit Widget**. Select the metr
 
 ![Metric and chart widgets in dark mode, including stale and unavailable data states](../../../assets/widgets.png)
 
-The widgets read aggregate metrics from the local gateway while the admin app is closed. **Stand** shows when the data was last read. **Veraltet** marks a stale snapshot, and **Dienst nicht erreichbar** indicates a failed connection to the gateway. For current transfer counts during a test, open **Overview (Übersicht)**. [How WidgetKit schedules refreshes](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+The widgets read aggregate metrics from the local gateway while the admin app is closed. To compare a widget with the app in 0.5.43 or later, choose the same 1-hour or 24-hour range in both and select **Selected range (Gewählter Zeitraum)** in the app’s chart menu. When the foreground app reads changed measurements, it requests a widget refresh at most once per minute. WidgetKit schedules redraws, and **Stand** shows when the data was last read. **Veraltet** marks a stale snapshot, and **Dienst nicht erreichbar** indicates a failed connection to the gateway. Open **Overview (Übersicht)** in the app for the one-second view. [How WidgetKit schedules refreshes](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## Cache pressure
 

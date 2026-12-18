@@ -92,8 +92,12 @@ public enum CacheRuntime {
             tls = nil
             certificate = nil
         }
+        let observations = try ProcessInfo.processInfo.environment["JCDS_FIXTURE_OBSERVATIONS"]
+            .map { try ObservabilityStore(directory: $0) }
         try await run(service, root: manifest.cacheRoot, port: manifest.listenPort, catalog: objects.mapValues(\.spec),
-                      policy: manifest.cachePolicy ?? .standard, tls: tls, certificate: certificate) {
+                      policy: manifest.cachePolicy ?? .standard, tls: tls,
+                      monitor: observations.map { _ in CacheStatusMonitor() }, certificate: certificate,
+                      observations: observations, fixtureChartProbe: observations != nil) {
             objects[$0]
         }
     }
@@ -380,11 +384,27 @@ public enum CacheRuntime {
         readInventoryPolicy: @escaping @Sendable () -> MetricsInventoryPolicy? = { .standard },
         readWebhookPolicy: @escaping @Sendable () -> MetricsWebhookPolicy? = { .standard },
         observations: ObservabilityStore? = nil, readObservability: @escaping @Sendable () -> ObservabilityPolicy = { .standard },
+        fixtureChartProbe: Bool = false,
         isActive: @escaping @Sendable () -> Bool = { true },
         ready: @escaping @Sendable () throws -> Void = {}, log: RuntimeLog? = nil,
         resolve: @escaping PackageResolver
     ) async throws {
         let store = try CacheStore(root: root, controlSocket: helperSocketPath)
+        let downloadMonitor = observations.map { store in
+            Task {
+                while !Task.isCancelled {
+                    store.flushDownloadActivity(service: service)
+                    do {
+                        let remaining = 1 - Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 1)
+                        try await Task.sleep(for: .seconds(remaining + 0.02))
+                    } catch { break }
+                }
+            }
+        }
+        defer {
+            downloadMonitor?.cancel()
+            observations?.flushDownloadActivity(service: service, includingCurrent: true)
+        }
         switch service {
         case .helper:
             let lock = try store.lockHelper()
@@ -500,10 +520,6 @@ public enum CacheRuntime {
                         let status = await gateway.operationalStatus(includeTraffic: monitor != nil)
                         monitor?.record(status)
                         if let observations {
-                            if let traffic = status.traffic, let clients = traffic.activeDownloads {
-                                observations.recordDownloadActivity(clients: clients, jcds: status.helper?.activeDownloads,
-                                                                    at: traffic.observedAt)
-                            }
                             if ContinuousClock.now >= nextServiceSample {
                                 observations.record(ServiceReading(time: .now, fill: status.helper, availableBytes: status.availableBytes,
                                                                    minimumFreeBytes: status.minimumFreeBytes))
@@ -580,6 +596,14 @@ public enum CacheRuntime {
                     return
                 }
                 guard (certificate?.validUntil ?? .distantFuture) > .now else { return }
+                #if DEBUG
+                if fixtureChartProbe, let observations, request.method == .GET, request.uri == "/fixture/live-charts" {
+                    let reply = try observations.query(.init(hours: nil, liveChartOffsetSeconds: 0),
+                                                       policy: .standard, cacheRoot: nil)
+                    try await HTTPTransport.sendJSON(reply, to: writer)
+                    return
+                }
+                #endif
                 try await gateway.respond(to: request, with: writer)
             }
         }

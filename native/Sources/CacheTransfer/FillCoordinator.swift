@@ -33,6 +33,7 @@ actor FillCoordinator {
         case streaming(PackageSpec, UUID)
     }
     private var active: [String: Flight] = [:]
+    private var activeDownloads = 0
     private typealias Admission = (task: Task<FillResult, Error>, first: Bool)
 
     private struct Waiter {
@@ -72,15 +73,11 @@ actor FillCoordinator {
     private let sessionID = UUID()
 
     func metrics() -> FillMetrics {
-        let downloads = active.values.count { flight in
-            if case .streaming = flight { return true }
-            return false
-        }
         return FillMetrics(active: active.count, queued: pending.count, queuePeak: queuePeak, queueTimeouts: queueTimeouts,
                     queueRejections: queueRejections, queueAdmissions: queueAdmissions,
                     queueWaitMilliseconds: queueWaitMilliseconds, storageRejections: storageRejections,
                     completed: completed, failed: failed, maxConcurrentFills: fillLimit, sessionID: sessionID, cleanup: cleanup,
-                    activeDownloads: downloads)
+                    activeDownloads: activeDownloads)
     }
 
     func applyFillLimit(_ value: Int) {
@@ -174,7 +171,10 @@ actor FillCoordinator {
     }
 
     private func release(_ name: String) {
-        active.removeValue(forKey: name)
+        if case .streaming? = active.removeValue(forKey: name) {
+            activeDownloads -= 1
+            observations?.updateDownloadCount(activeDownloads, service: .helper)
+        }
         admitWaiters()
     }
 
@@ -235,6 +235,8 @@ actor FillCoordinator {
             let id = UUID()
             let file = try store.createPart(id)
             active[name] = .streaming(package, id)
+            activeDownloads += 1
+            observations?.updateDownloadCount(activeDownloads, service: .helper)
             let started = ContinuousClock.now
             let fill = UpstreamFill(object: object, id: id, file: file, store: store) { [self] verified, count, upstreamStatus in
                 Task { await finish(name, id: id, started: started, verified: verified, bytes: count, upstreamStatus: upstreamStatus) }

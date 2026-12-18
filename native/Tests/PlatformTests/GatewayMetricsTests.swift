@@ -7,6 +7,14 @@ import Testing
 @testable import CacheTransfer
 
 struct GatewayMetricsTests {
+    @Test(arguments: ["/packages", "/packages/", "/Packages", "/Packages/", "/packages/?probe=1",
+                      "/packages/%2F", "/packages/nested/fixture.pkg"])
+    func invalidPackagePathsAreExcludedFromTraffic(_ path: String) {
+        let traffic = GatewayTraffic()
+        let request = HTTPRequestHead(version: .http1_1, method: .GET, uri: path)
+        #expect(traffic.response(for: request) == nil)
+    }
+
     @Test func packageTrafficCountsTransportResultsAndKeepsHistoryAcrossReports() throws {
         let start = Date(timeIntervalSinceReferenceDate: 6_000)
         let traffic = GatewayTraffic(startedAt: start)

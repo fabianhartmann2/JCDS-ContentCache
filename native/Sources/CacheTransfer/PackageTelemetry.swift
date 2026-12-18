@@ -5,15 +5,15 @@ import PlatformIPC
 
 struct PackageTelemetry: Sendable {
     let id = UUID().uuidString.lowercased()
-    let filename: String?
+    let filename: String
     let subnet: String?
     let clientIP: String?
     let method: String
     let range: String?
     let clientKind: String
 
-    init(request: HTTPRequestHead, peer: String?, debug: Bool) {
-        filename = try? PackagePath.filename(from: request.uri)
+    init(filename: String, request: HTTPRequestHead, peer: String?, debug: Bool) {
+        self.filename = filename
         let address = peer.flatMap(Self.networkAddress)
         subnet = address?.subnet ?? "Unbekannt"
         clientIP = debug ? address?.host : nil

@@ -507,6 +507,11 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
             reply(nil)
             return
         }
+        if query.liveChartOffsetSeconds != nil {
+            let result = try? observations.query(query, policy: .standard, cacheRoot: nil)
+            reply(result.flatMap { try? JSONEncoder().encode($0) })
+            return
+        }
         let cacheRoot = try? preferences.selectedRevision()?.values[CacheSetting.cacheRoot.rawValue]?.string
         let policy = preferences.observabilityPolicy()
         let result = try? observations.query(query, policy: policy, cacheRoot: cacheRoot)

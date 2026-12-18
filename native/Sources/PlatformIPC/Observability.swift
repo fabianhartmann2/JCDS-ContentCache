@@ -52,7 +52,26 @@ public struct ObservedEvent: Identifiable, Codable, Sendable {
     public func visibleClientIP(debugMode: Bool) -> String? { debugMode ? clientIP : nil }
 }
 
-public struct DemandInterval: Identifiable, Codable, Sendable {
+public enum ObservationResolution {
+    public static let liveChartSeconds = 300
+    public static let detailedRetentionSeconds = 3_600
+
+    public static func intervalMinutes(hours: Int) -> Int {
+        hours <= 1 ? 1 : hours <= 6 ? 5 : hours <= 24 ? 15 : hours <= 168 ? 60 : 1_440
+    }
+
+    public static func networkIntervalSeconds(hours: Int) -> Int {
+        switch hours {
+        case ...1: 75
+        case ...6: 225
+        case ...24: 450
+        case ...168: 3_600
+        default: 21_600
+        }
+    }
+}
+
+public struct DemandInterval: Identifiable, Codable, Equatable, Sendable {
     public let time: Date
     public let requests: Int
     public let cacheHits: Int
@@ -69,7 +88,7 @@ public struct DemandInterval: Identifiable, Codable, Sendable {
     }
 }
 
-public struct SubnetDemand: Identifiable, Codable, Sendable {
+public struct SubnetDemand: Identifiable, Codable, Equatable, Sendable {
     public let prefix: String
     public let requests: Int
     public var id: String { prefix }
@@ -123,7 +142,7 @@ public struct CachePressure: Codable, Sendable {
 
 public enum LinkDirection: String, CaseIterable, Codable, Sendable { case rx = "Empfang", tx = "Versand" }
 
-public struct LinkInterface: Identifiable, Codable, Sendable {
+public struct LinkInterface: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let label: String
     public let megabitsPerSecond: Double?
@@ -136,7 +155,7 @@ public struct LinkInterface: Identifiable, Codable, Sendable {
     }
 }
 
-public struct LinkSample: Identifiable, Codable, Sendable {
+public struct LinkSample: Identifiable, Codable, Equatable, Sendable {
     public let time: Date
     public let receive: Double
     public let send: Double
@@ -204,24 +223,39 @@ public struct ServedData: Codable, Sendable {
 
 public struct DownloadActivityInterval: Identifiable, Codable, Equatable, Sendable {
     public let start: Date
-    public let clients: Int
+    public let clients: Int?
     public let jcds: Int?
     public var id: Date { start }
 
-    public init(start: Date, clients: Int, jcds: Int?) {
+    public init(start: Date, clients: Int?, jcds: Int?) {
         self.start = start
         self.clients = clients
         self.jcds = jcds
     }
 }
 
-public struct DownloadActivityHistory: Codable, Sendable {
+public struct DownloadActivityHistory: Codable, Equatable, Sendable {
     public let intervalMinutes: Int
     public let points: [DownloadActivityInterval]
+    private let resolutionSeconds: Int?
+    public var intervalSeconds: Int { resolutionSeconds ?? intervalMinutes * 60 }
 
-    public init(intervalMinutes: Int, points: [DownloadActivityInterval]) {
+    public init(intervalMinutes: Int, points: [DownloadActivityInterval], resolutionSeconds: Int? = nil) {
         self.intervalMinutes = intervalMinutes
         self.points = points
+        self.resolutionSeconds = resolutionSeconds
+    }
+}
+
+public struct LiveChartSnapshot: Codable, Equatable, Sendable {
+    public let interval: DateInterval
+    public let demand: [DemandInterval]
+    public let downloadActivity: DownloadActivityHistory
+
+    public init(interval: DateInterval, demand: [DemandInterval], downloadActivity: DownloadActivityHistory) {
+        self.interval = interval
+        self.demand = demand
+        self.downloadActivity = downloadActivity
     }
 }
 
@@ -283,9 +317,11 @@ public struct ObservationQuery: Codable, Sendable {
     public let search: String
     public let cursor: Cursor?
     public let afterEventSequence: Int64?
+    public let liveChartOffsetSeconds: Int?
 
     public init(hours: Int?, eventsOnly: Bool = false, level: EventLevel? = nil, kind: EventKind? = nil,
-                search: String = "", cursor: Cursor? = nil, afterEventSequence: Int64? = nil) {
+                search: String = "", cursor: Cursor? = nil, afterEventSequence: Int64? = nil,
+                liveChartOffsetSeconds: Int? = nil) {
         self.hours = hours
         self.eventsOnly = eventsOnly
         self.level = level
@@ -293,6 +329,7 @@ public struct ObservationQuery: Codable, Sendable {
         self.search = search
         self.cursor = cursor
         self.afterEventSequence = afterEventSequence
+        self.liveChartOffsetSeconds = liveChartOffsetSeconds
     }
 }
 
@@ -303,14 +340,16 @@ public struct ObservationReply: Codable, Sendable {
     public let debugEnabled: Bool
     public let eventSequence: Int64?
     public let eventWindowStart: Date?
+    public let liveCharts: LiveChartSnapshot?
 
     public init(snapshot: ObservationSnapshot? = nil, events: [ObservedEvent] = [], hasMore: Bool = false, debugEnabled: Bool,
-                eventSequence: Int64? = nil, eventWindowStart: Date? = nil) {
+                eventSequence: Int64? = nil, eventWindowStart: Date? = nil, liveCharts: LiveChartSnapshot? = nil) {
         self.snapshot = snapshot
         self.events = events
         self.hasMore = hasMore
         self.debugEnabled = debugEnabled
         self.eventSequence = eventSequence
         self.eventWindowStart = eventWindowStart
+        self.liveCharts = liveCharts
     }
 }

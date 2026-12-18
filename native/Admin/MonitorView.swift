@@ -254,7 +254,11 @@ private struct MonitorDetail: View {
             if destination == .overview {
                 ObservabilityOverview(snapshot: history.snapshot, state: model.state, freshness: freshness,
                                       activeClientDownloads: model.gateway?.cache?.traffic?.activeDownloads,
-                                      activeJCDSDownloads: model.gateway?.cache?.helper?.activeDownloads)
+                                      activeJCDSDownloads: model.gateway?.cache?.helper?.activeDownloads,
+                                      readLiveCharts: { offset in
+                                          try await StatusClient.readObservations(.init(hours: nil, liveChartOffsetSeconds: offset),
+                                                                                  team: model.team).liveCharts
+                                      })
             } else {
                 ObservationMeasurements(snapshot: history.snapshot, model: model, latest: model.latest, range: range,
                                         freshness: freshness, group: $measurementGroup, cachedOnly: $cachedOnly)

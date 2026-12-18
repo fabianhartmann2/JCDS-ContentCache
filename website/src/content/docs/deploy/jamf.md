@@ -13,7 +13,7 @@ Start with one Jamf-enrolled cache Mac and one separate test client. The PKG and
 4. On the cache Mac, open **JCDS Asset Cache → Services (Dienste)** and check the gateway and helper in the delivery diagram. Expand **Background items (Hintergrundobjekte)** to verify macOS approval. Under **Settings → Jamf**, enter the secret locally if the profile does not supply it. Run **Test authentication (Authentifizierung testen)**. Check the lock indicators for values you intended to enforce. [Credential setup](../start/getting-started.md#2-install-and-configure-the-cache-mac) · [Profile verification](../reference/configuration.mdx#deploy-a-configuration-profile)
 5. Export the CSR on this Mac, deploy the CA trust where needed, and add the issued certificate chain to the cache Mac’s settings. Verify trusted HTTPS and a cold and warm GET from the separate client. [Certificate workflow](tls.md#issue-or-renew-a-certificate) · [Download checks](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
 
-The PKG installs `/Applications/JCDS Asset Cache.app` and `/usr/local/bin/JCDSAssetCache`. The installer receipt ID is `ch.appfruit.JCDSAssetCache` and the app bundle ID is `ch.appfruit.JCDSCacher`.
+The PKG installs `/Applications/JCDS Asset Cache.app`. From 0.5.43, it links `/usr/local/bin/JCDSAssetCache` to the CLI inside the app. The installer receipt ID is `ch.appfruit.JCDSAssetCache` and the app bundle ID is `ch.appfruit.JCDSCacher`. [CLI reference](../reference/http-cli.md#certificate-signing-request-cli)
 
 ## Route client package requests
 

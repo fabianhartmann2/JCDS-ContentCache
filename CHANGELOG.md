@@ -4,6 +4,21 @@ This file tracks changes administrators can see or act on.
 
 ## [Unreleased]
 
+## [0.5.43] - 2026-12-18
+
+### Added
+
+- Show package requests and ongoing downloads by second in the Overview. Keep one hour of detail and retain minute summaries for the configured history period.
+
+### Changed
+
+- Bundle the signed CSR command-line tool with the app and replace the previous standalone copy with a symlink on upgrade.
+
+### Fixed
+
+- Match widget chart intervals to the same time range in the app and request a chart refresh when the foreground app receives changed measurements.
+- Exclude requests with no valid package filename from package totals and events.
+
 ## [0.5.39] - 2026-12-14
 
 ### Added

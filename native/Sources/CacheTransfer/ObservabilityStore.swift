@@ -10,7 +10,7 @@ public final class ObservabilityStore: @unchecked Sendable {
     private enum Record: Sendable {
         case event(ObservedEvent)
         case service(ServiceReading)
-        case downloads(DownloadActivityInterval)
+        case downloadSeconds(Service, [DownloadSecondSampler.Peak])
         case network(LinkInterface, LinkSample)
     }
 
@@ -23,8 +23,9 @@ public final class ObservabilityStore: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ch.appfruit.jcds-cache.observations")
     private let inventoryCache = Mutex<(root: String, version: String, timestamp: Date, inventory: MetricsSnapshot.Inventory)?>(nil)
     private let pending = Mutex(Pending())
-    private let lastDownloadPeak = Mutex<DownloadActivityInterval?>(nil)
+    private let downloadSeconds = Mutex<[Service: DownloadSecondSampler]>([:])
     private let database: TelemetryDatabase
+    private var lastDetailExpiryMinute: Int64?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private let log = Logger(subsystem: "ch.appfruit.jcds-cache.events", category: "collector")
@@ -80,6 +81,26 @@ public final class ObservabilityStore: @unchecked Sendable {
             CREATE TABLE IF NOT EXISTS download_activity (
                 minute INTEGER PRIMARY KEY, clients INTEGER NOT NULL, jcds INTEGER
             );
+            CREATE TABLE IF NOT EXISTS download_activity_seconds (
+                second INTEGER PRIMARY KEY, clients INTEGER, jcds INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS demand_seconds (
+                second INTEGER PRIMARY KEY, requests INTEGER NOT NULL, local_hits INTEGER NOT NULL,
+                shared INTEGER NOT NULL, downloads INTEGER NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS count_demand_seconds AFTER INSERT ON events
+            WHEN new.kind = 'Paketabruf' OR (new.kind = 'JCDS-Download' AND json_extract(CAST(new.payload AS TEXT), '$.startedDownload') = 1)
+            BEGIN
+                INSERT INTO demand_seconds VALUES (
+                    CAST(new.time AS INTEGER),
+                    new.kind = 'Paketabruf',
+                    coalesce(new.kind = 'Paketabruf' AND new.level = 'Info' AND json_extract(CAST(new.payload AS TEXT), '$.origin') = 'Cache', 0),
+                    coalesce(new.kind = 'Paketabruf' AND json_extract(CAST(new.payload AS TEXT), '$.origin') = 'Geteilt', 0),
+                    new.kind = 'JCDS-Download'
+                ) ON CONFLICT(second) DO UPDATE SET
+                    requests = requests + excluded.requests, local_hits = local_hits + excluded.local_hits,
+                    shared = shared + excluded.shared, downloads = downloads + excluded.downloads;
+            END;
             CREATE TABLE IF NOT EXISTS network (
                 interface TEXT NOT NULL, time REAL NOT NULL, label TEXT NOT NULL, capacity REAL, rx REAL NOT NULL, tx REAL NOT NULL,
                 PRIMARY KEY (interface, time)
@@ -92,20 +113,15 @@ public final class ObservabilityStore: @unchecked Sendable {
     func record(_ reading: ServiceReading) { enqueue(.service(reading)) }
     func record(_ link: LinkInterface, sample: LinkSample) { enqueue(.network(link, sample)) }
 
-    func recordDownloadActivity(clients: Int, jcds: Int?, at time: Date) {
-        let minute = Date(timeIntervalSince1970: floor(time.timeIntervalSince1970 / 60) * 60)
-        // Persist the first sample of each minute and any subsequent increase.
-        // A missing helper sample cannot erase a known peak or become a zero.
-        let updated = lastDownloadPeak.withLock { last -> DownloadActivityInterval? in
-            let previous = last?.start == minute ? last : nil
-            let clientPeak = max(previous?.clients ?? 0, clients)
-            let jcdsPeak = jcds.map { max(previous?.jcds ?? 0, $0) } ?? previous?.jcds
-            let peak = DownloadActivityInterval(start: minute, clients: clientPeak, jcds: jcdsPeak)
-            guard peak != previous else { return nil }
-            last = peak
-            return peak
+    func updateDownloadCount(_ count: Int, service: Service, at time: Date = .now) {
+        downloadSeconds.withLock { $0[service, default: .init()].update(count, at: time) }
+    }
+
+    func flushDownloadActivity(service: Service, at time: Date = .now, includingCurrent: Bool = false) {
+        let completed = downloadSeconds.withLock {
+            $0[service, default: .init()].takeCompleted(at: time, includingCurrent: includingCurrent)
         }
-        if let updated { enqueue(.downloads(updated)) }
+        if !completed.isEmpty { enqueue(.downloadSeconds(service, completed)) }
     }
 
     private func enqueue(_ item: Record) {
@@ -144,13 +160,8 @@ public final class ObservabilityStore: @unchecked Sendable {
                 case .service(let reading):
                     try database.execute("INSERT OR REPLACE INTO service VALUES (?, ?)",
                                          [.real(reading.time.timeIntervalSince1970), .blob(try encoder.encode(reading))])
-                case .downloads(let peak):
-                    try database.execute("""
-                        INSERT INTO download_activity VALUES (?, ?, ?)
-                        ON CONFLICT(minute) DO UPDATE SET clients = max(clients, excluded.clients),
-                            jcds = coalesce(max(jcds, excluded.jcds), jcds, excluded.jcds)
-                        """, [.integer(Int64(peak.start.timeIntervalSince1970)), .integer(Int64(peak.clients)),
-                              peak.jcds.map { .integer(Int64($0)) } ?? .null])
+                case .downloadSeconds(let service, let peaks):
+                    try persistDownloadSeconds(peaks, service: service)
                 case .network(let link, let sample):
                     try database.execute("INSERT OR REPLACE INTO network VALUES (?, ?, ?, ?, ?, ?)", [
                         .text(link.id), .real(sample.time.timeIntervalSince1970), .text(link.label),
@@ -176,6 +187,38 @@ public final class ObservabilityStore: @unchecked Sendable {
         }
         if dropped > 0 { log.error("Collector queue full, dropped \(dropped, privacy: .public) observations") }
         if again { queue.async { self.drain() } }
+    }
+
+    private func persistDownloadMinute(_ minute: Int64, clients: Int, jcds: Int?) throws {
+        try database.execute("""
+            INSERT INTO download_activity VALUES (?, ?, ?)
+            ON CONFLICT(minute) DO UPDATE SET clients = max(clients, excluded.clients),
+                jcds = coalesce(max(jcds, excluded.jcds), jcds, excluded.jcds)
+            WHERE excluded.clients > clients OR (excluded.jcds IS NOT NULL AND (jcds IS NULL OR excluded.jcds > jcds))
+            """, [.integer(minute), .integer(Int64(clients)), jcds.map { .integer(Int64($0)) } ?? .null])
+    }
+
+    private func persistDownloadSeconds(_ peaks: [DownloadSecondSampler.Peak], service: Service) throws {
+        for peak in peaks {
+            let clients = service == .gateway ? peak.count : nil
+            let jcds = service == .helper ? peak.count : nil
+            try database.execute("""
+                INSERT INTO download_activity_seconds VALUES (?, ?, ?)
+                ON CONFLICT(second) DO UPDATE SET clients = coalesce(max(clients, excluded.clients), clients, excluded.clients),
+                    jcds = coalesce(max(jcds, excluded.jcds), jcds, excluded.jcds)
+                """, [.integer(peak.second), clients.map { .integer(Int64($0)) } ?? .null,
+                      jcds.map { .integer(Int64($0)) } ?? .null])
+            try persistDownloadMinute(peak.second / 60 * 60, clients: clients ?? 0, jcds: jcds)
+        }
+        if let latest = peaks.last, latest.second / 60 != lastDetailExpiryMinute {
+            try expireDetailedSamples(before: latest.second - Int64(ObservationResolution.detailedRetentionSeconds))
+            lastDetailExpiryMinute = latest.second / 60
+        }
+    }
+
+    private func expireDetailedSamples(before cutoff: Int64) throws {
+        try database.execute("DELETE FROM demand_seconds WHERE second < ?", [.integer(cutoff)])
+        try database.execute("DELETE FROM download_activity_seconds WHERE second < ?", [.integer(cutoff)])
     }
 
     private func latestEventSequence() throws -> Int64 {
@@ -213,6 +256,8 @@ public final class ObservabilityStore: @unchecked Sendable {
                     let column = table == "demand" || table == "download_activity" ? "minute" : "time"
                     try self.database.execute("DELETE FROM \(table) WHERE rowid IN (SELECT rowid FROM \(table) WHERE \(column) < ? LIMIT 20_000)", [.real(cutoff)])
                 }
+                try self.expireDetailedSamples(
+                    before: Int64(now.timeIntervalSince1970) - Int64(ObservationResolution.detailedRetentionSeconds))
             } catch {
                 self.log.error("Could not expire telemetry")
             }
@@ -240,6 +285,13 @@ public final class ObservabilityStore: @unchecked Sendable {
 
     public func query(_ query: ObservationQuery, policy: ObservabilityPolicy, cacheRoot: String?,
                       now: Date = .now) throws -> ObservationReply {
+        if let chartOffset = query.liveChartOffsetSeconds {
+            let maxOffset = ObservationResolution.detailedRetentionSeconds - ObservationResolution.liveChartSeconds
+            let offset = min(max(chartOffset, 0), maxOffset)
+            return try queue.sync {
+                ObservationReply(debugEnabled: false, liveCharts: try liveCharts(endingAt: now.addingTimeInterval(-Double(offset))))
+            }
+        }
         let end = now.timeIntervalSince1970
         let hours = min(policy.retentionDays * 24, max(1, query.hours ?? policy.retentionDays * 24))
         let start = end - Double(hours * 3_600)
@@ -252,6 +304,45 @@ public final class ObservabilityStore: @unchecked Sendable {
             let snapshot = try dashboard(start: start, end: end, hours: hours, inventory: inventory)
             return ObservationReply(snapshot: snapshot, debugEnabled: policy.debug)
         }
+    }
+
+    private func liveCharts(endingAt endTime: Date) throws -> LiveChartSnapshot {
+        // Read both series from the same committed state while the helper writes.
+        try database.script("BEGIN DEFERRED")
+        defer { try? database.script("ROLLBACK") }
+        let end = Int64(floor(endTime.timeIntervalSince1970))
+        let start = end - Int64(ObservationResolution.liveChartSeconds)
+        let bounds: [TelemetryDatabase.Value] = [.integer(start), .integer(end)]
+        let activity = try database.statement("""
+            SELECT second, clients, jcds FROM download_activity_seconds
+            WHERE second >= ? AND second < ? ORDER BY second
+            """, bounds)
+        var samples: [DownloadActivityInterval] = []
+        while try activity.step() {
+            samples.append(.init(start: Date(timeIntervalSince1970: Double(activity.int(0))),
+                                 clients: activity.optionalInt(1).map(Int.init), jcds: activity.optionalInt(2).map(Int.init)))
+        }
+        let requests = try database.statement("""
+            SELECT second, requests, local_hits, shared, downloads FROM demand_seconds
+            WHERE second >= ? AND second < ? ORDER BY second
+            """, bounds)
+        var demand: [DemandInterval] = []
+        var hasRequest = try requests.step()
+        let firstSample = samples.first.map { Int64($0.start.timeIntervalSince1970) } ?? end
+        let firstRequest = hasRequest ? requests.int(0) : end
+        for second in min(firstSample, firstRequest)..<end {
+            let time = Date(timeIntervalSince1970: Double(second))
+            if hasRequest, requests.int(0) == second {
+                demand.append(.init(time: time, requests: Int(requests.int(1)), cacheHits: Int(requests.int(2)),
+                                    sharedRequests: Int(requests.int(3)), downloads: Int(requests.int(4))))
+                hasRequest = try requests.step()
+            } else {
+                demand.append(.init(time: time, requests: 0, cacheHits: 0, sharedRequests: 0, downloads: 0))
+            }
+        }
+        let interval = DateInterval(start: Date(timeIntervalSince1970: Double(start)), end: Date(timeIntervalSince1970: Double(end)))
+        return LiveChartSnapshot(interval: interval, demand: demand,
+                                 downloadActivity: .init(intervalMinutes: 1, points: samples, resolutionSeconds: 1))
     }
 
     private func cachedInventory(root: String, at now: Date) -> MetricsSnapshot.Inventory? {
@@ -318,8 +409,8 @@ public final class ObservabilityStore: @unchecked Sendable {
 
     private func dashboard(start: Double, end: Double, hours: Int,
                            inventory: MetricsSnapshot.Inventory?) throws -> ObservationSnapshot {
-        let span = hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 1_800 : hours <= 168 ? 14_400 : 86_400
-        let demandMinutes = Self.activityInterval(hours: hours)
+        let networkInterval = ObservationResolution.networkIntervalSeconds(hours: hours)
+        let demandMinutes = ObservationResolution.intervalMinutes(hours: hours)
         let demand = try demandIntervals(start: start, end: end, minutes: demandMinutes)
         let subnets = try groupedRequests(column: "subnet", start: start, end: end).map { SubnetDemand(prefix: $0.0, requests: $0.1) }
         let packageRequests = try groupedRequests(column: "filename", start: start, end: end)
@@ -331,14 +422,14 @@ public final class ObservabilityStore: @unchecked Sendable {
         let pressure = try database.statement("SELECT coalesce(max(pressure), 0) FROM events WHERE time BETWEEN ? AND ? AND kind = ?",
                                               [.real(start), .real(end), .text(EventKind.storage.rawValue)])
         _ = try pressure.step()
-        let network = try networkDashboard(start: start, end: end, span: span)
+        let network = try networkDashboard(start: start, end: end, interval: networkInterval)
         let incidents = try database.statement("SELECT payload FROM events WHERE kind = ? AND time BETWEEN ? AND ? ORDER BY time DESC LIMIT 500",
                                                [.text(EventKind.network.rawValue), .real(start), .real(end)])
         var episodes: [LinkIncident] = []
         while try incidents.step() {
             if let episode = try decoder.decode(ObservedEvent.self, from: incidents.data(0)).incident { episodes.append(episode) }
         }
-        let sampleSpan = hours <= 1 ? 15 : hours <= 6 ? 60 : span / 2
+        let sampleSpan = hours <= 1 ? 15 : hours <= 6 ? 60 : networkInterval * 2
         let service = try database.statement("""
             SELECT s.payload FROM service AS s JOIN
             (SELECT max(time) AS time FROM service WHERE time BETWEEN ? AND ? GROUP BY CAST((time - ?) / ? AS INTEGER)) AS latest
@@ -376,10 +467,10 @@ public final class ObservabilityStore: @unchecked Sendable {
 
     public func widgetSnapshot(hours: Int, cacheRoot: String?, current: CacheOperationalStatus?,
                                now: Date = .now) throws -> WidgetSnapshot {
-        let oneHour = hours == 1
+        let hours = hours == 1 ? 1 : 24
         let end = now.timeIntervalSince1970
-        let start = end - (oneHour ? 3_600 : 86_400)
-        let demandMinutes = oneHour ? 5 : 60
+        let start = end - Double(hours * 3_600)
+        let demandMinutes = ObservationResolution.intervalMinutes(hours: hours)
         let inventory = cacheRoot.flatMap { cachedInventory(root: $0, at: now) }
         return try queue.sync {
             let demand = try demandIntervals(start: start, end: end, minutes: demandMinutes)
@@ -389,7 +480,8 @@ public final class ObservabilityStore: @unchecked Sendable {
             if ranked.count > 3 {
                 subnets.append(.init(prefix: "Weitere Netze", requests: ranked.dropFirst(3).reduce(0) { $0 + $1.1 }))
             }
-            let network = try networkDashboard(start: start, end: end, span: demandMinutes * 60)
+            let networkInterval = ObservationResolution.networkIntervalSeconds(hours: hours)
+            let network = try networkDashboard(start: start, end: end, interval: networkInterval)
             let link = network.links.first { $0.id == "en0" } ?? network.links.first
             let pressure = try database.statement(
                 "SELECT max(pressure) FROM events WHERE time BETWEEN ? AND ? AND kind = ?",
@@ -398,7 +490,7 @@ public final class ObservabilityStore: @unchecked Sendable {
             _ = try pressure.step()
             let hasRequests = demand.contains { $0.requests > 0 }
             let hasCache = cacheRoot != nil
-            let history = try downloadActivity(start: start, end: end, hours: oneHour ? 1 : 24)
+            let history = try downloadActivity(start: start, end: end, hours: hours)
             return WidgetSnapshot(
                 interval: DateInterval(start: Date(timeIntervalSince1970: start), end: now),
                 demandIntervalMinutes: demandMinutes,
@@ -413,12 +505,8 @@ public final class ObservabilityStore: @unchecked Sendable {
         }
     }
 
-    private static func activityInterval(hours: Int) -> Int {
-        hours <= 1 ? 1 : hours <= 6 ? 5 : hours <= 24 ? 15 : hours <= 168 ? 60 : 1_440
-    }
-
     private func downloadActivity(start: Double, end: Double, hours: Int) throws -> DownloadActivityHistory {
-        let minutes = Self.activityInterval(hours: hours)
+        let minutes = ObservationResolution.intervalMinutes(hours: hours)
         let span = Int64(minutes * 60)
         let rows = try database.statement("""
             SELECT (minute / ?) * ?, max(clients), max(jcds) FROM download_activity
@@ -472,7 +560,7 @@ public final class ObservabilityStore: @unchecked Sendable {
         return result
     }
 
-    private func networkDashboard(start: Double, end: Double, span: Int) throws -> (links: [LinkInterface], samples: [String: [LinkSample]]) {
+    private func networkDashboard(start: Double, end: Double, interval: Int) throws -> (links: [LinkInterface], samples: [String: [LinkSample]]) {
         let links = try database.statement("""
             SELECT n.interface, n.label, n.capacity FROM network n JOIN
             (SELECT interface, max(time) AS time FROM network WHERE time BETWEEN ? AND ? GROUP BY interface) l
@@ -486,7 +574,7 @@ public final class ObservabilityStore: @unchecked Sendable {
             SELECT interface, max(time), max(rx), max(tx), max(max(rx, tx) / nullif(capacity, 0))
             FROM network WHERE time BETWEEN ? AND ?
             GROUP BY interface, CAST((time - ?) / ? AS INTEGER) ORDER BY interface, max(time)
-            """, [.real(start), .real(end), .real(start), .integer(Int64(max(5, span / 4)))])
+            """, [.real(start), .real(end), .real(start), .integer(Int64(interval))])
         var samples: [String: [LinkSample]] = [:]
         while try rows.step() {
             samples[rows.text(0), default: []].append(LinkSample(time: Date(timeIntervalSince1970: rows.double(1)),

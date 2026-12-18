@@ -6,6 +6,15 @@ import Testing
 @testable import CacheTransfer
 
 struct ObservabilityPersistenceTests {
+    private func recordDownloadSample(_ store: ObservabilityStore, clients: Int, jcds: Int?, at time: Date) {
+        store.updateDownloadCount(clients, service: .gateway, at: time)
+        store.flushDownloadActivity(service: .gateway, at: time, includingCurrent: true)
+        if let jcds {
+            store.updateDownloadCount(jcds, service: .helper, at: time)
+            store.flushDownloadActivity(service: .helper, at: time, includingCurrent: true)
+        }
+    }
+
     @Test func rollupsAndPrivateEventsSurviveOpeningAnotherConnection() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jcds-observation-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -126,14 +135,15 @@ struct ObservabilityPersistenceTests {
             let samples: [(TimeInterval, Int, Int?)] = [(7, 5, 2), (12, 8, 0), (14, 3, nil), (67, 4, 6),
                                                         (127, 0, nil), (247, 0, 0)]
             for (offset, clients, jcds) in samples {
-                writer.recordDownloadActivity(clients: clients, jcds: jcds, at: base.addingTimeInterval(offset))
+                recordDownloadSample(writer, clients: clients, jcds: jcds, at: base.addingTimeInterval(offset))
             }
-            writer.recordDownloadActivity(clients: 40, jcds: 10, at: base.addingTimeInterval(-172_800))
+            recordDownloadSample(writer, clients: 40, jcds: 10, at: base.addingTimeInterval(-172_800))
+            _ = try writer.query(.init(hours: 1), policy: .standard, cacheRoot: nil, now: now)
             _ = try writer.query(.init(hours: 1), policy: .standard, cacheRoot: nil, now: now)
         }
 
         let reader = try ObservabilityStore(directory: dir.path)
-        reader.recordDownloadActivity(clients: 2, jcds: nil, at: base.addingTimeInterval(20))
+        recordDownloadSample(reader, clients: 2, jcds: nil, at: base.addingTimeInterval(20))
         let reply = try reader.query(.init(hours: 1), policy: .standard, cacheRoot: nil, now: now)
         let roundTrip = try JSONDecoder().decode(ObservationReply.self, from: JSONEncoder().encode(reply))
         let minute = try #require(roundTrip.snapshot?.downloadActivity)
@@ -152,6 +162,127 @@ struct ObservabilityPersistenceTests {
         reader.expire(retentionDays: 1, now: now)
         let expired = try reader.query(.init(hours: 72), policy: .standard, cacheRoot: nil, now: now)
         #expect(expired.snapshot?.downloadActivity?.points.first?.clients == 8)
+    }
+
+    @Test(arguments: [1, 24])
+    func widgetAndOverviewUseTheSameChartSamples(hours: Int) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("jcds-widget-chart-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ObservabilityStore(directory: directory.path)
+        let base = Date(timeIntervalSince1970: 1_797_253_200)
+        let early = base.addingTimeInterval(4 * 60)
+        let late = base.addingTimeInterval(40 * 60)
+        let now = base.addingTimeInterval(50 * 60)
+        let link = LinkInterface(id: "en0", label: "Ethernet", megabitsPerSecond: 1_000)
+
+        func request(at time: Date, origin: PackageOrigin) -> ObservedEvent {
+            var event = ObservedEvent(time: time, kind: .request, level: .success, title: "Paket ausgeliefert")
+            event.origin = origin
+            event.subnet = "192.0.2.0/24"
+            return event
+        }
+
+        // The writer can commit enqueued observations in more than one batch.
+        func overview(afterRecording expectedRequests: Int) async throws -> ObservationSnapshot {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while true {
+                let reply = try store.query(.init(hours: hours), policy: .standard, cacheRoot: nil, now: now)
+                let snapshot = try #require(reply.snapshot)
+                if snapshot.requests == expectedRequests || ContinuousClock.now >= deadline {
+                    try #require(snapshot.requests == expectedRequests)
+                    return snapshot
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        store.record(request(at: early, origin: .local))
+        store.record(request(at: late, origin: .shared))
+        recordDownloadSample(store, clients: 2, jcds: 1, at: late)
+        store.record(link, sample: LinkSample(time: early, receive: 240, send: 700))
+        store.record(link, sample: LinkSample(time: late, receive: 320, send: 800))
+        _ = try await overview(afterRecording: 2)
+        let before = try store.widgetSnapshot(hours: hours, cacheRoot: nil, current: nil, now: now)
+        #expect(before.requests == 2)
+
+        store.record(request(at: late.addingTimeInterval(3), origin: .local))
+        let after = try await overview(afterRecording: 3)
+        let widget = try store.widgetSnapshot(hours: hours, cacheRoot: nil, current: nil, now: now)
+        #expect(widget.demandIntervalMinutes == (hours == 1 ? 1 : 15))
+        #expect(widget.demandIntervalMinutes == after.intervalMinutes)
+        #expect(widget.demand == after.demand)
+        #expect(widget.demand.filter { $0.requests > 0 }.map(\.requests) == [1, 2])
+        #expect(widget.downloadActivity == after.downloadActivity)
+        #expect(widget.subnets == after.subnets)
+        #expect(widget.link == link)
+        #expect(widget.linkSamples == after.linkSamples[link.id])
+    }
+
+    @Test func secondResolutionCapturesSubsecondTransfersAndPreservesMinuteRollups() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("jcds-chart-seconds-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ObservabilityStore(directory: directory.path)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = base.addingTimeInterval(3)
+
+        store.updateDownloadCount(0, service: .gateway, at: base)
+        store.updateDownloadCount(1, service: .gateway, at: base.addingTimeInterval(0.12))
+        store.updateDownloadCount(2, service: .gateway, at: base.addingTimeInterval(0.18))
+        store.updateDownloadCount(0, service: .gateway, at: base.addingTimeInterval(0.35))
+        store.updateDownloadCount(1, service: .helper, at: base.addingTimeInterval(0.25))
+        store.updateDownloadCount(0, service: .helper, at: base.addingTimeInterval(1.20))
+
+        var started = ObservedEvent(time: base.addingTimeInterval(0.12), kind: .request, level: .success, title: "Started")
+        started.startedDownload = true
+        store.record(started)
+        var completed = ObservedEvent(time: base.addingTimeInterval(0.35), kind: .request, level: .success, title: "Completed")
+        completed.origin = .local
+        store.record(completed)
+        var upstream = ObservedEvent(time: base.addingTimeInterval(0.25), kind: .download, level: .success, title: "Upstream")
+        upstream.startedDownload = true
+        store.record(upstream)
+        store.flushDownloadActivity(service: .gateway, at: now)
+        store.flushDownloadActivity(service: .helper, at: now)
+
+        let query = ObservationQuery(hours: nil, liveChartOffsetSeconds: 0)
+        var live: LiveChartSnapshot?
+        for _ in 0..<100 {
+            live = try store.query(query, policy: .standard, cacheRoot: nil, now: now).liveCharts
+            if live?.downloadActivity.points.last?.jcds == 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let snapshot = try #require(live)
+        #expect(snapshot.interval.duration == 300)
+        #expect(snapshot.downloadActivity.intervalSeconds == 1)
+        #expect(snapshot.downloadActivity.points.map(\.clients) == [2, 0, 0])
+        #expect(snapshot.downloadActivity.points.map(\.jcds) == [1, 1, 0])
+        #expect(snapshot.demand.map(\.requests) == [1, 0, 0])
+        #expect(snapshot.demand.map(\.cacheHits) == [1, 0, 0])
+        #expect(snapshot.demand.map(\.downloads) == [1, 0, 0])
+
+        let reopened = try ObservabilityStore(directory: directory.path)
+        let past = try reopened.query(.init(hours: nil, liveChartOffsetSeconds: 300), policy: .standard,
+                                      cacheRoot: nil, now: now.addingTimeInterval(300)).liveCharts
+        #expect(past == snapshot)
+        let expiredAt = base.addingTimeInterval(3_603)
+        reopened.expire(retentionDays: 30, now: expiredAt)
+        let history = try #require(reopened.query(.init(hours: 6), policy: .standard, cacheRoot: nil,
+                                                   now: expiredAt).snapshot)
+        #expect(history.requests == 1 && history.downloads == 1 && history.localHits == 1)
+        #expect(history.downloadActivity?.points.first?.clients == 2)
+        #expect(history.downloadActivity?.points.first?.jcds == 1)
+        let canonical = try #require(realpath(directory.path, nil))
+        defer { free(canonical) }
+        let database = try TelemetryDatabase(path: String(cString: canonical) + "/Observability.sqlite3")
+        for table in ["download_activity_seconds", "demand_seconds"] {
+            let count = try database.statement("SELECT count(*) FROM \(table)")
+            #expect(try count.step())
+            #expect(count.int(0) == 0)
+        }
     }
 
     @Test func dataServedUsesDeliveredBytesAndActualSource() throws {
@@ -250,10 +381,10 @@ struct ObservabilityPersistenceTests {
         #expect(CachePreferences.preferenceValue(1 as NSNumber, as: .boolean) == nil)
         let request = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/packages/test.pkg",
                                      headers: ["X-Forwarded-For": "192.0.2.99", "Range": "bytes=0-15"])
-        let off = PackageTelemetry(request: request, peer: "192.0.2.21", debug: false)
+        let off = PackageTelemetry(filename: "test.pkg", request: request, peer: "192.0.2.21", debug: false)
         #expect(off.clientIP == nil)
         #expect(off.subnet == "192.0.2.0/24")
-        let on = PackageTelemetry(request: request, peer: "192.0.2.21", debug: true)
+        let on = PackageTelemetry(filename: "test.pkg", request: request, peer: "192.0.2.21", debug: true)
         #expect(on.clientIP == "192.0.2.21")
         #expect(on.range == "bytes=0-15")
         #expect(CachePressure(evictionAge: 86_400, evicted: true).percent == 60)

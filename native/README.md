@@ -25,7 +25,7 @@ The loopback fixtures exercise package delivery, shared cache misses, Jamf OAuth
 | `JCDSCacheHelper` | Jamf OAuth and package resolution, shared fills, integrity verification, storage policy and persistent cache index. |
 | `PlatformIPC` | Shared status, cache settings, certificate types, and XPC contracts. |
 | `JCDSServiceRegistration` | Registers the bundled system background services through `SMAppService`. |
-| `JCDSAssetCache` | Installed CLI for CSR export and regeneration. |
+| `JCDSAssetCache` | CLI for CSR export and regeneration, signed inside the app bundle and linked from `/usr/local/bin`. |
 
 The services run from a signed bundle inside the installed app. Gateway-to-helper fill requests use a private Unix socket. JCDS object downloads use HTTPS and an exact hostname allowlist. The helper writes an in-progress file, verifies its size and SHA3-512, then publishes the package atomically. Concurrent clients can share the same fill. The storage key includes the package name, length and digest. Cached packages can still be served during a Jamf/JCDS outage.
 
@@ -41,7 +41,7 @@ scripts/build-pilot-pkg.sh "$VERSION" "$TEAM_ID" "$APP_IDENTITY" \
   "$INSTALLER_IDENTITY" "$OUTPUT_DIR"
 ```
 
-The script signs the app, embedded widget extension, nested services, settings authorisation broker, CLI and installer. With `JCDS_NOTARY_PROFILE` set, it submits the app and PKG to Apple separately, staples both tickets and assesses the PKG with Gatekeeper. If the app is already stapled, pass it via `JCDS_NOTARIZED_APP`. Without a notary profile the outer package is only signed.
+The script signs the app, embedded widget extension, nested services, settings authorisation broker, CLI and installer. With `JCDS_NOTARY_PROFILE` set, it submits the app and PKG to Apple separately, staples both tickets and assesses the PKG with Gatekeeper. Pass an already stapled app via `JCDS_NOTARIZED_APP` when it contains the signed CLI in `Contents/MacOS`. Without a notary profile the outer package is only signed.
 
 The installer receipt ID is `ch.appfruit.JCDSAssetCache`. The app bundle ID is `ch.appfruit.JCDSCacher`. The background service IDs remain `ch.appfruit.jcds-cache.platform.gateway` and `ch.appfruit.jcds-cache.platform.helper`. The installer refreshes their registration for the new bundle. Before reverting to a legacy version with a different service layout, unregister the current jobs from an administrator’s graphical session.
 

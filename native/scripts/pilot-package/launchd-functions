@@ -16,6 +16,25 @@ verify_pilot_app() {
             -R="anchor apple generic and identifier \"$identifier\" and certificate leaf[subject.OU] = \"$pilot_team\"" "$app_path"
 }
 
+ensure_pilot_cli_link() (
+    local executable=$1 link=$2 staging
+    if [[ -L $link && $(/usr/bin/readlink "$link") == "$executable" ]]; then
+        return 0
+    fi
+    # Replace a standalone CLI left by an older installation at this path.
+    if [[ -e $link || -L $link ]]; then
+        if [[ ! -f $link || -L $link ]] || ! /usr/bin/codesign --verify --strict \
+            -R="anchor apple generic and identifier \"ch.appfruit.JCDSAssetCache.CLI\" and certificate leaf[subject.OU] = \"$pilot_team\"" "$link"; then
+            echo "Unexpected file at the JCDS Asset Cache CLI path: $link" >&2
+            return 1
+        fi
+    fi
+    # Stage beside the destination so rename replaces the old file atomically.
+    staging=$(/usr/bin/mktemp -d "${link%/*}/.jcds-cli.XXXXXXXX") || return
+    trap '/bin/rm -f "$staging/link"; /bin/rmdir "$staging"' EXIT
+    /bin/ln -s "$executable" "$staging/link" && /bin/mv -fh "$staging/link" "$link"
+)
+
 archive_relocated_pilot() (
     # PackageKit generated this localized wrapper during the first identity
     # migration attempt. Archive it only if it contains installer output.

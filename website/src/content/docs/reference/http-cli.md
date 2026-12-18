@@ -35,7 +35,7 @@ An MDM-paused gateway closes the HTTPS listener, so these URLs are also unavaila
 
 ## Certificate signing request CLI
 
-The signed installer places `JCDSAssetCache` in `/usr/local/bin`. These commands use the local gateway service and still work while its HTTPS listener is paused.
+From 0.5.43, the signed installer links `/usr/local/bin/JCDSAssetCache` to the CLI inside the app bundle. An upgrade replaces the previous standalone executable at that path. If `/usr/local/bin` is on your shell’s `PATH`, you can run `JCDSAssetCache` by name. These commands use the local gateway service and still work while its HTTPS listener is paused.
 
 ```bash
 /usr/local/bin/JCDSAssetCache csr export --output ./jcds-cache.csr

@@ -1,6 +1,7 @@
 import Foundation
 
 public enum WidgetMetrics {
+    public static let chartKind = "cache.chart"
     public static let bundleIdentifier = "ch.appfruit.JCDSCacher.Widgets"
     public static let serviceName = "ch.appfruit.jcds-cache.platform.gateway.widgets"
 }

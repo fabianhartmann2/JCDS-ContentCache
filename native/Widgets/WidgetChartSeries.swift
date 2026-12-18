@@ -38,7 +38,9 @@ struct WidgetChartSeries: Identifiable {
             let maximumGap = TimeInterval(snapshot.downloadActivity.intervalMinutes * 60)
             return [
                 .init(title: "An Clients", color: .blue, stroke: solid, segments: contiguous(
-                    snapshot.downloadActivity.points.map { Point(time: $0.start, value: Double($0.clients)) }, maximumGap: maximumGap
+                    snapshot.downloadActivity.points.compactMap { sample in
+                        sample.clients.map { Point(time: sample.start, value: Double($0)) }
+                    }, maximumGap: maximumGap
                 )),
                 .init(title: "Von JCDS", color: .orange, stroke: dashed, segments: contiguous(
                     snapshot.downloadActivity.points.compactMap { sample in
@@ -48,7 +50,9 @@ struct WidgetChartSeries: Identifiable {
             ]
         case .network:
             let scale = snapshot.link?.megabitsPerSecond.flatMap { $0 > 0 ? 100 / $0 : nil } ?? 1
-            let maximumGap = TimeInterval(snapshot.demandIntervalMinutes * 60)
+            let hours = snapshot.interval.duration <= 3_600 ? 1 : 24
+            let interval = ObservationResolution.networkIntervalSeconds(hours: hours)
+            let maximumGap = TimeInterval(interval * 2)
             func points(_ key: KeyPath<LinkSample, Double>) -> [[Point]] {
                 contiguous(snapshot.linkSamples.map { Point(time: $0.time, value: $0[keyPath: key] * scale) },
                            maximumGap: maximumGap)

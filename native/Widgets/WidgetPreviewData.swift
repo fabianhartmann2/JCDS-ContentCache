@@ -3,7 +3,7 @@ import PlatformIPC
 
 enum WidgetPreviewData {
     static func sample(_ period: CacheWidgetPeriod, end: Date = .now) -> WidgetSnapshot {
-        let intervalMinutes = period == .hour ? 5 : 60
+        let intervalMinutes = ObservationResolution.intervalMinutes(hours: period.rawValue)
         let count = period.rawValue * 60 / intervalMinutes
         let start = end.addingTimeInterval(-Double(period.rawValue * 3_600))
         let template = [25, 17, 12, 7, 14, 24, 61, 48, 94, 77, 44, 28]

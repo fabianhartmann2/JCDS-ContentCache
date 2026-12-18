@@ -38,7 +38,7 @@ final class WidgetSnapshotListener: NSObject, NSXPCListenerDelegate, WidgetSnaps
         }
         let snapshot = snapshots.withLock { cache -> WidgetSnapshot? in
             let now = Date.now
-            if let recent = cache[hours], (0..<30).contains(now.timeIntervalSince(recent.interval.end)) { return recent }
+            if let recent = cache[hours], (0..<5).contains(now.timeIntervalSince(recent.interval.end)) { return recent }
             let root = preferences.confirmedCacheRoot()
             let fresh = try? observations.widgetSnapshot(hours: hours, cacheRoot: root, current: monitor.snapshot, now: now)
             cache[hours] = fresh

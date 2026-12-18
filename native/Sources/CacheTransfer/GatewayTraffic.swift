@@ -28,14 +28,19 @@ final class GatewayTraffic: Sendable {
     }
 
     func response(for request: HTTPRequestHead, peer: String? = nil) -> MeasuredResponse? {
-        guard request.uri.hasPrefix("/packages/") || request.uri.hasPrefix("/Packages/") else { return nil }
-        let package = observations.map { _ in PackageTelemetry(request: request, peer: peer, debug: readDebug()) }
+        guard let filename = try? PackagePath.filename(from: request.uri) else { return nil }
+        let package = observations.map { _ in
+            PackageTelemetry(filename: filename, request: request, peer: peer, debug: readDebug())
+        }
         return MeasuredResponse(headOnly: request.method == .HEAD, hasRange: request.headers["Range"].contains { !$0.isEmpty },
                                 package: package, onTransferStart: { [self] result in
             guard let observations, let package else { return }
             observations.record(package.startEvent(result: result, debug: package.clientIP != nil && readDebug()))
         }, onDownloadChange: { [self] delta in
-            state.withLock { $0.activeDownloads += delta }
+            state.withLock {
+                $0.activeDownloads += delta
+                observations?.updateDownloadCount($0.activeDownloads, service: .gateway)
+            }
         })
     }
 
