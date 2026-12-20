@@ -29,6 +29,7 @@ struct JamfDistributionPointsSection: View {
                 ForEach(report.points) { point in
                     DistributionPointRow(point: point, cachePort: cachePort, segmentProblem: report.segmentProblem,
                                          showRecordID: sharedHosts[point.host, default: []].count > 1,
+                                         cacheAuthentication: model.downloadAuthentication,
                                          expanded: expansion(for: point.id))
                 }
             }
@@ -105,9 +106,15 @@ private struct DistributionPointRow: View {
     let cachePort: Int
     let segmentProblem: JamfDistributionPointReport.Problem?
     let showRecordID: Bool
+    let cacheAuthentication: DownloadAuthenticationStatus?
     @Binding var expanded: Bool
 
     private var portDiffers: Bool { point.hasPortMismatch(cachePort: cachePort) }
+    private var authenticationDiffers: Bool {
+        guard point.httpsEnabled, let cacheAuthentication, !cacheAuthentication.policy.invalidProfile else { return false }
+        let expected = cacheAuthentication.policy.required ? "USERNAME_PASSWORD" : "NONE"
+        return point.httpsAuthentication.map { $0 != expected } == true
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
@@ -122,6 +129,12 @@ private struct DistributionPointRow: View {
                     }
                 }
                 if portDiffers, let port = point.httpsPort { portWarning(port) }
+                if authenticationDiffers {
+                    Label("Die Anmeldung in Jamf Pro weicht von der Einstellung dieses Caches ab.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    DistributionPointGuideLink("Download-Anmeldung einrichten", destination: .downloadAuthentication)
+                }
                 segmentRows
                 Divider()
                 LabeledContent {
@@ -196,6 +209,7 @@ private struct DistributionPointRow: View {
     private var warning: (title: String, icon: String)? {
         if !point.httpsEnabled { return ("HTTPS deaktiviert", "exclamationmark.triangle") }
         if portDiffers { return ("HTTPS-Port weicht ab", "exclamationmark.triangle") }
+        if authenticationDiffers { return ("Download-Anmeldung weicht ab", "exclamationmark.triangle") }
         if point.httpsPort == nil { return ("HTTPS-Port nicht verfügbar", "exclamationmark.circle") }
         if point.match == .pendingName { return ("DNS-Name noch nicht aktiv", "clock") }
         if segmentProblem == .networkSegmentPrivilege { return ("Leserecht fehlt", "lock") }
@@ -288,6 +302,7 @@ private struct DistributionPointRow: View {
 struct DistributionPointGuideLink: View {
     enum Destination: String {
         case apiClient = "start/getting-started/#1-create-the-jamf-pro-api-client"
+        case downloadAuthentication = "deploy/jamf/#require-download-authentication"
         case distributionPoint = "deploy/jamf/#create-a-local-distribution-point"
         case networkSegments = "deploy/jamf/#assign-the-cache-to-a-network-segment"
         case permissions = "deploy/jamf/#route-client-package-requests"

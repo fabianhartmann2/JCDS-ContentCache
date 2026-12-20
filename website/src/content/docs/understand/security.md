@@ -3,7 +3,7 @@ title: "Security and network requirements"
 description: "Plan firewall access, Jamf API permissions, trust, and credential handling."
 ---
 
-JCDS Asset Cache serves packages and operational endpoints over HTTPS. Treat it as an internal service. Any client that can reach the listener can request eligible packages and read the metrics response without presenting client credentials. Use a firewall or network segment to limit access to your managed clients and approved monitoring systems.
+JCDS Asset Cache serves packages and operational endpoints over HTTPS. Treat it as an internal service. By default, any client that reaches the listener can request eligible packages. Optionally require a cache-wide credential for HTTPS package requests. Health, readiness and metrics use network access controls. Use a firewall or network segment to limit access to managed clients and approved monitoring systems. [Require download authentication](../deploy/jamf.md#require-download-authentication)
 
 ## Network and firewall
 
@@ -23,6 +23,8 @@ The Jamf API client needs **Read Jamf Cloud Distribution Service Files** for the
 Jamf deprecated the v1 catalog and download-URL API. This version still uses them, so validate the target tenant with a cold download. The documented replacement catalog omits the size and SHA3 metadata this version uses for verification. Assign only the role needed for the actual API endpoints. [Jamf catalog contract](https://developer.jamf.com/jamf-pro/reference/get_v1-jcds-files) · [Jamf download URL contract](https://developer.jamf.com/jamf-pro/reference/get_v1-jcds-files-filename)
 
 ## Credentials and certificates
+
+- The gateway generates the shared download username and password on the cache Mac and stores both in the System Keychain. An administrator can reveal or copy the pair to configure Jamf Pro. Authorization headers and credentials are excluded from logs and metrics.
 
 - Store locally entered Jamf secrets in the System Keychain through the app. The helper uses an enforced secret if MDM provides one. A profile with a secret therefore needs the same access controls as the credential itself.
 - Keep the gateway’s generated private key on its cache Mac. The Cacher’s certificate setting carries the public server certificate and any intermediates. Deliver a private root CA through a separate trust payload to the cache Mac and clients. The bootstrap identity is self-signed and is intended for setup. [Certificate workflow](../deploy/tls.md#issue-or-renew-a-certificate)

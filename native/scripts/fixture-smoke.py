@@ -778,6 +778,53 @@ def exercise_tls(binary_dir):
                         assert counts["/good"] == 1
                     subprocess.run([*client, "LOCAL"], check=True)
                 block = json.loads(manifest.read_text())
+                block["cacheRoot"] = str(root / "protected-cache")
+                manifest.write_text(json.dumps(block))
+                pair = f"{secrets.token_hex(12)}:{secrets.token_urlsafe(24)}"
+                previous = f"{secrets.token_hex(12)}:{secrets.token_urlsafe(24)}"
+                authorization = "Basic " + base64.b64encode(pair.encode()).decode()
+                previous_authorization = "Basic " + base64.b64encode(previous.encode()).decode()
+                tls_options = {"tls": context, "host": "localhost"}
+                with daemon(binary_dir / "JCDSCacheHelper", manifest, root), daemon(
+                    gateway, manifest, root, "--fixture-tls-cache",
+                    extra_env={"JCDS_FIXTURE_DOWNLOAD_PAIR": pair, "JCDS_FIXTURE_DOWNLOAD_PREVIOUS_PAIR": previous},
+                    extra_args=(str(keychain),),
+                ) as ready:
+                    port = int(ready.split()[-1])
+                    for method, headers in [
+                        ("GET", {}), ("HEAD", {}), ("GET", {"Range": "bytes=0-8"}),
+                        ("GET", {"Authorization": "Basic wrong"}),
+                    ]:
+                        with request(port, method, "/Packages/Test.pkg", headers, **tls_options) as response:
+                            assert response.status == 401
+                            assert response.getheader("WWW-Authenticate") == 'Basic realm="JCDS Asset Cache"'
+                            assert not response.read()
+                    assert counts["/good"] == 1, "Rejected downloads contacted the origin."
+                    for endpoint in ("/health", "/ready"):
+                        with request(port, "GET", endpoint, **tls_options) as response:
+                            assert response.status == 200
+                    headers = {"Authorization": authorization}
+                    with request(port, "GET", "/Packages/Test.pkg", {"Authorization": previous_authorization},
+                                 **tls_options) as response:
+                        assert response.status == 200 and response.getheader("X-Package-Source") == "JCDS"
+                        assert response.read() == GOOD
+                    assert counts["/good"] == 2
+                    with request(port, "GET", "/packages/Test.pkg", {**headers, "Range": "bytes=5-9"}, **tls_options) as response:
+                        assert response.status == 206 and response.read() == GOOD[5:10]
+                    with request(port, "HEAD", "/Packages/Test.pkg", headers, **tls_options) as response:
+                        assert response.status == 200 and not response.read()
+                    with request(port, "GET", "/Packages/Test.pkg", **tls_options) as response:
+                        assert response.status == 401, "Warm cache bypassed authentication."
+                    proof = "Vollständiger Paketabruf mit den neuen Download-Zugangsdaten bestätigt"
+                    gateway_log = root / (gateway.name + ".log")
+                    assert proof not in gateway_log.read_text(), "Old credentials, HEAD or partial content verified the new pair."
+                    with request(port, "GET", "/Packages/Test.pkg", headers, **tls_options) as response:
+                        assert response.status == 200 and response.read() == GOOD
+                    deadline = time.monotonic() + 2
+                    while proof not in gateway_log.read_text() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    assert gateway_log.read_text().count(proof) == 1
+                    assert counts["/good"] == 2
                 block["tls"] = {**tls, "requiredDNSNames": ["different.example.invalid"]}
                 manifest.write_text(json.dumps(block))
                 missing_san = subprocess.run([gateway, "--fixture-tls-cache", manifest, keychain],
@@ -793,6 +840,7 @@ def exercise_tls(binary_dir):
             assert subprocess.check_output(lists) == original
     print("HTTPS cold and local cache hits, HEAD and Range verified with a Keychain identity and intermediate chain.")
     print("Untrusted CA, wrong hostname, missing identity and plaintext were rejected.")
+    print("HTTPS download authentication and verified credential rotation tested with a disposable Keychain.")
 
 
 if __name__ == "__main__":

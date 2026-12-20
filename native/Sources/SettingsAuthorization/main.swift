@@ -112,6 +112,23 @@ final class AuthorizationService: NSObject, NSXPCListenerDelegate, FillLimitAuth
         }
     }
 
+    func authorizeDownloadAuthentication(_ action: String, reply: @escaping @Sendable (Data?) -> Void) {
+        guard let action = DownloadAuthenticationAction(rawValue: action) else {
+            reply(try? JSONEncoder().encode(DownloadAuthenticationReply(problem: .invalidState)))
+            return
+        }
+        Task.detached { [team] in
+            do {
+                let (reference, form) = try AdministratorAuthorization.makeExternalForm()
+                defer { AuthorizationFree(reference, [.destroyRights]) }
+                reply(try await DownloadAuthenticationClient.authorized(action, authorization: form, team: team))
+            } catch {
+                let problem: DownloadAuthenticationReply.Problem = (error as? FillLimitError) == .cancelled ? .cancelled : .unavailable
+                reply(try? JSONEncoder().encode(DownloadAuthenticationReply(problem: problem)))
+            }
+        }
+    }
+
     func authorizeJamfSecret(_ secret: Data, account: String, reply: @escaping @Sendable (String?) -> Void) {
         guard CacheSettingsClient.validSecret(secret, account: account) else {
             reply(CacheSettingsError.invalidValue.rawValue)

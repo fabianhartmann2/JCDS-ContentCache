@@ -246,7 +246,8 @@ private struct EventDetails: View {
                 HStack {
                     Label(event.title, systemImage: event.level.symbol).font(.headline)
                     Spacer()
-                    Text(event.kind.rawValue).font(.caption).foregroundStyle(.secondary)
+                    Text(event.downloadAuthenticationEvent == true ? "Anmeldung" : event.kind.rawValue)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if let note = event.note {
                     Text(note).font(.callout).foregroundStyle(.secondary)
@@ -255,10 +256,13 @@ private struct EventDetails: View {
                     row("Event-ID", event.id)
                     if let file = event.filename { row("Paket", file) }
                     if let subnet = event.subnet { row("Quellnetz", subnet) }
-                    if debugMode, event.kind == .request {
+                    if debugMode, event.kind == .request || event.downloadAuthenticationEvent == true && event.clientIP != nil {
                         row("Client-IP", event.visibleClientIP(debugMode: debugMode) ?? "Nicht erfasst")
                     }
-                    if let method = event.method, let status = event.status { row("HTTP", "\(method) · \(status)") }
+                    if let status = event.status {
+                        row("HTTP", event.method.map { "\($0) · \(status)" } ?? String(status))
+                    }
+                    if let count = event.occurrences { row("Anfragen", count.formatted()) }
                     if let client = event.clientKind { row("Clienttyp", client) }
                     if let bytes = event.bytes, let milliseconds = event.milliseconds {
                         row("Übertragung", "\(bytes.formatted()) Bytes · \(milliseconds.formatted()) ms")

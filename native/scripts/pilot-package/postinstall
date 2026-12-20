@@ -15,4 +15,7 @@ pilot_registration refresh 'Register services from the new bundle'
 pilot_reopen_ui_after_update "$scripts" || echo "JCDS Cacher: The updated app could not be reopened." >&2
 ensure_pilot_cli_link "$pilot_app/Contents/MacOS/JCDSAssetCache" /usr/local/bin/JCDSAssetCache
 
+# The installer uses its own script library. Retire the old manual import tools.
+/bin/rm -f "$pilot_support/configure-pilot" "$pilot_support/launchd-functions"
+
 archive_relocated_pilot || echo "The previous relocated pilot copy could not be archived." >&2

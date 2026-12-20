@@ -47,6 +47,7 @@ final class GatewayTraffic: Sendable {
     func record(_ response: MeasuredResponse, at now: Date = .now) {
         response.finishDownload()
         let result = response.result
+        guard !result.excluded else { return }
         if let observations, let package = response.package {
             observations.record(package.event(result: result, at: now, debug: package.clientIP != nil && readDebug()))
         }
@@ -89,6 +90,7 @@ final class GatewayTraffic: Sendable {
 final class MeasuredResponse: Sendable {
     struct Result: Sendable {
         var status = 499
+        var excluded = false
         var source: PackageSource?
         var bytes: Int64 = 0
         var headWritten = false
@@ -141,6 +143,8 @@ final class MeasuredResponse: Sendable {
             return value
         }
     }
+
+    func excludeFromPackageMetrics() { state.withLock { $0.result.excluded = true } }
 
     func starting(_ part: HTTPServerResponsePart) {
         guard case .head(let head) = part else { return }

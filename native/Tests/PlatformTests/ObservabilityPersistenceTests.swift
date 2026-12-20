@@ -6,6 +6,64 @@ import Testing
 @testable import CacheTransfer
 
 struct ObservabilityPersistenceTests {
+    @Test func servicesSummarizeCompletedUpstreamTransfersForTheSelectedRange() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("jcds-service-history-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ObservabilityStore(directory: directory.path)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        var old = ObservedEvent(time: now.addingTimeInterval(-7_200), kind: .download, level: .success, title: "Verified")
+        old.bytes = 40
+        store.record(old)
+        var verified = ObservedEvent(time: now.addingTimeInterval(-180), kind: .download, level: .success, title: "Verified")
+        verified.bytes = 100
+        store.record(verified)
+        var failed = ObservedEvent(time: now.addingTimeInterval(-120), kind: .download, level: .error, title: "Interrupted")
+        failed.bytes = 20
+        failed.upstreamFailure = .connection
+        store.record(failed)
+        var zeroByteFailure = ObservedEvent(time: now.addingTimeInterval(-90), kind: .download, level: .error, title: "HTTP error")
+        zeroByteFailure.bytes = 0
+        zeroByteFailure.upstreamStatus = 403
+        zeroByteFailure.upstreamFailure = .http
+        store.record(zeroByteFailure)
+        var started = ObservedEvent(time: now.addingTimeInterval(-60), kind: .download, level: .success, title: "Started")
+        started.startedDownload = true
+        store.record(started)
+        store.record(.init(time: now.addingTimeInterval(-30), kind: .download, level: .error, title: "Fill could not start"))
+        var denied = ObservedEvent(time: now.addingTimeInterval(-15), kind: .storage, level: .error, title: "Storage rejection")
+        denied.pressure = 100
+        store.record(denied)
+
+        let summary = ObservationQuery(hours: nil, serviceDetails: .summary)
+        for _ in 0..<100 {
+            if try store.query(summary, policy: .standard, cacheRoot: nil, now: now).serviceDiagnostics?.recentStorageRejection != nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let reopened = try ObservabilityStore(directory: directory.path)
+        let latest = try #require(reopened.query(summary, policy: .standard, cacheRoot: nil, now: now).serviceDiagnostics)
+        #expect(latest.recentStorageRejection == denied.time)
+        #expect(latest.lastTransfer?.time == zeroByteFailure.time)
+        #expect(latest.lastTransfer?.httpStatus == 403 && latest.lastTransfer?.failure == .http)
+        #expect(latest.upstreamHistory == nil)
+
+        let hour = try #require(reopened.query(.init(hours: 1, serviceDetails: .upstreamHistory),
+                                               policy: .standard, cacheRoot: nil, now: now).serviceDiagnostics?.upstreamHistory)
+        #expect(hour.intervalMinutes == 1)
+        #expect(hour.verified == 1 && hour.failed == 2 && hour.bytes == 120)
+        let sixHours = try #require(reopened.query(.init(hours: 6, serviceDetails: .upstreamHistory),
+                                                   policy: .standard, cacheRoot: nil, now: now).serviceDiagnostics?.upstreamHistory)
+        #expect(sixHours.intervalMinutes == 5)
+        #expect(sixHours.verified == 2 && sixHours.failed == 2 && sixHours.bytes == 160)
+        let later = try reopened.query(summary, policy: .standard, cacheRoot: nil, now: now.addingTimeInterval(900))
+        #expect(later.serviceDiagnostics?.recentStorageRejection == nil)
+        #expect(later.serviceDiagnostics?.lastTransfer?.time == zeroByteFailure.time)
+    }
+
     private func recordDownloadSample(_ store: ObservabilityStore, clients: Int, jcds: Int?, at time: Date) {
         store.updateDownloadCount(clients, service: .gateway, at: time)
         store.flushDownloadActivity(service: .gateway, at: time, includingCurrent: true)

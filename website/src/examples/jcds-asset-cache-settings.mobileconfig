@@ -48,6 +48,10 @@
 								<string>https://tenant.example.org</string>
 								<key>jamfClientID</key>
 								<string>example-client-id</string>
+								<!-- Uncomment both lines to require credentials after preparing the Jamf distribution point entries.
+								<key>requireDownloadCredentials</key>
+								<true/>
+								-->
 								<key>listenPort</key>
 								<integer>8443</integer>
 								<key>allowedPackageNames</key>

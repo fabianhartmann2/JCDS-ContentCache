@@ -37,6 +37,7 @@ public enum FillLimitError: String, Error, LocalizedError, Sendable {
 }
 
 @objc public protocol FillLimitAuthorizationProtocol {
+    func authorizeDownloadAuthentication(_ action: String, reply: @escaping @Sendable (Data?) -> Void)
     func authorizeFillLimit(_ value: Int, reply: @escaping @Sendable (String?) -> Void)
     func authorizeCSRRegeneration(reply: @escaping @Sendable (String?) -> Void)
     func authorizeCacheSettings(_ change: Data, reply: @escaping @Sendable (String?) -> Void)

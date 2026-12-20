@@ -9,6 +9,8 @@ Use either `/Packages/<filename>.pkg` or `/packages/<filename>.pkg`. The case-se
 
 Use GET to request a package and HEAD to inspect a cached package. A cold HEAD returns 503 with `Retry-After: 1` and does not begin a fill. A GET with one satisfiable byte range can trigger a fill, then waits for publication and returns the range with source `LOCAL`. Use a full GET to verify a cold fill. [Trusted HTTPS examples](../start/getting-started.md#3-verify-a-cold-request-and-a-local-hit)
 
+When download authentication is required, send the cache’s HTTP Basic credentials over trusted HTTPS for both GET and HEAD package requests. The gateway responds with `WWW-Authenticate: Basic realm="JCDS Asset Cache"` if the credentials are missing or invalid. Health, readiness, and metrics endpoints remain available to clients with network access. [Configure download authentication](../deploy/jamf.md#require-download-authentication)
+
 | Header or result | Meaning |
 | --- | --- |
 | `X-Package-Source: LOCAL` | Served from the published cache. |
@@ -16,11 +18,12 @@ Use GET to request a package and HEAD to inspect a cached package. A cold HEAD r
 | `X-Package-Source: INFLIGHT` | The request shares an already running fill. |
 | 200 / 206 | Full response or satisfiable byte range. |
 | 400 / 405 | Invalid request path or unsupported HTTP method. |
+| 401 | The cache requires download credentials and the request did not supply a valid pair. |
 | 404 | Package is missing or excluded by the package allowlist. |
 | 416 | Requested range cannot be fulfilled. |
 | 500 | The gateway could not use the local package or its metadata. |
 | 502 / 504 | Upstream error or timeout. A transfer can also stop early if a failure occurs after the response starts. |
-| 503 | No fill is available, the helper is unreachable, or the request is a cold HEAD. |
+| 503 | No fill is available, the helper is unreachable, the request is a cold HEAD, or required download credentials are unavailable on the cache Mac. |
 | 507 | Storage could not be reserved for the fill. |
 
 ## Health and metrics

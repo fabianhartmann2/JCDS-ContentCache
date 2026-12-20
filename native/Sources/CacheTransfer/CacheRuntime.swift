@@ -78,7 +78,8 @@ public enum CacheRuntime {
         }
     }
 
-    public static func runFixture(_ service: Service, manifestPath: String, testKeychainPath: String? = nil) async throws {
+    public static func runFixture(_ service: Service, manifestPath: String, testKeychainPath: String? = nil,
+                                  authorizeDownload: PackageDownloadAuthorization? = nil) async throws {
         let manifest = try CacheManifest.load(path: manifestPath)
         let objects = Dictionary(uniqueKeysWithValues: manifest.packages.map { ($0.spec.name, $0) })
         let tls: NWProtocolTLS.Options?
@@ -97,7 +98,7 @@ public enum CacheRuntime {
         try await run(service, root: manifest.cacheRoot, port: manifest.listenPort, catalog: objects.mapValues(\.spec),
                       policy: manifest.cachePolicy ?? .standard, tls: tls,
                       monitor: observations.map { _ in CacheStatusMonitor() }, certificate: certificate,
-                      observations: observations, fixtureChartProbe: observations != nil) {
+                      observations: observations, authorizeDownload: authorizeDownload, fixtureChartProbe: observations != nil) {
             objects[$0]
         }
     }
@@ -153,7 +154,8 @@ public enum CacheRuntime {
     public static func runManaged(
         _ service: Service, revision: CachePreferences.Revision, preferences: CachePreferences,
         monitor: CacheStatusMonitor?, observations: ObservabilityStore? = nil,
-        listenerControl: GatewayListenerControl? = nil, onReady: @escaping @Sendable () -> Void = {}, readSecret: @escaping @Sendable (String) throws -> String
+        listenerControl: GatewayListenerControl? = nil, authorizeDownload: PackageDownloadAuthorization? = nil,
+        onReady: @escaping @Sendable () -> Void = {}, readSecret: @escaping @Sendable (String) throws -> String
     ) async throws {
         var config = try JamfCacheConfig.preferences(revision.values)
         config.helperSocketPath = preferences.supportDirectory + "/cache-fill.sock"
@@ -207,6 +209,7 @@ public enum CacheRuntime {
         try await runJamf(service, config: config, fixture: false, monitor: monitor, preparedTLS: resolved?.options,
                           preparedCertificate: certificate, listenerControl: listenerControl, metricsDirectory: preferences.supportDirectory,
                           observations: observations, readObservability: { preferences.observabilityPolicy(revision.id) },
+                          authorizeDownload: authorizeDownload,
                           liveFillLimit: { preferences.effectiveFillLimit(revision.id) },
                           readInventoryPolicy: { preferences.effectiveMetricsInventory(revision.id) },
                           readWebhookPolicy: { preferences.effectiveMetricsWebhook(revision.id) },
@@ -309,6 +312,7 @@ public enum CacheRuntime {
         preparedTLS: NWProtocolTLS.Options? = nil, preparedCertificate: TLSIdentityStatus.Certificate? = nil,
         listenerControl: GatewayListenerControl? = nil, metricsDirectory: String? = nil, observations: ObservabilityStore? = nil,
         readObservability: @escaping @Sendable () -> ObservabilityPolicy = { .standard },
+        authorizeDownload: PackageDownloadAuthorization? = nil,
         liveFillLimit: (@Sendable () -> Int?)? = nil,
         readInventoryPolicy: @escaping @Sendable () -> MetricsInventoryPolicy? = { .standard },
         readWebhookPolicy: @escaping @Sendable () -> MetricsWebhookPolicy? = { .standard },
@@ -347,7 +351,7 @@ public enum CacheRuntime {
                           healthPath: config.healthPath, readyPath: config.readyPath, metricsPath: config.metricsPath,
                           readInventoryPolicy: readInventoryPolicy, readWebhookPolicy: readWebhookPolicy,
                           observations: observations, readObservability: readObservability,
-                          isActive: isActive, ready: ready, log: log) { _ in nil }
+                          authorizeDownload: authorizeDownload, isActive: isActive, ready: ready, log: log) { _ in nil }
         }
     }
 
@@ -384,6 +388,7 @@ public enum CacheRuntime {
         readInventoryPolicy: @escaping @Sendable () -> MetricsInventoryPolicy? = { .standard },
         readWebhookPolicy: @escaping @Sendable () -> MetricsWebhookPolicy? = { .standard },
         observations: ObservabilityStore? = nil, readObservability: @escaping @Sendable () -> ObservabilityPolicy = { .standard },
+        authorizeDownload: PackageDownloadAuthorization? = nil,
         fixtureChartProbe: Bool = false,
         isActive: @escaping @Sendable () -> Bool = { true },
         ready: @escaping @Sendable () throws -> Void = {}, log: RuntimeLog? = nil,
@@ -488,12 +493,18 @@ public enum CacheRuntime {
             }
 
         case .gateway:
+            guard authorizeDownload == nil || tls != nil else { throw GatewayTLSError.configuration }
             let metrics = GatewayMetrics(store: store, identityDirectory: metricsDirectory, address: listenAddress, hostname: hostname,
                                          certificate: certificate, readInventoryPolicy: readInventoryPolicy,
                                          observations: observations, readDebug: { readObservability().debug })
+            let authenticationEvents = authorizeDownload.map { _ in
+                DownloadAuthenticationEvents(observations: observations, readDebug: { readObservability().debug })
+            }
+            defer { authenticationEvents?.flush(force: true) }
             let gateway = PackageGateway(store: store, catalog: catalog, allowedPackages: allowedPackages,
                                          policy: policy, usesTLS: tls != nil,
-                                         healthPath: healthPath, readyPath: readyPath, metricsPath: metricsPath, metrics: metrics)
+                                         healthPath: healthPath, readyPath: readyPath, metricsPath: metricsPath, metrics: metrics,
+                                         authorizeDownload: authorizeDownload, authenticationEvents: authenticationEvents)
             let listening = Mutex(false)
             let webhook = MetricsWebhook()
             let (deliveries, deliveryQueue) = AsyncStream.makeStream(of: MetricsWebhook.Delivery.self, bufferingPolicy: .bufferingNewest(1))
@@ -516,6 +527,7 @@ public enum CacheRuntime {
                 var nextExpiry = ContinuousClock.now
                 var lastRetention = 0
                 while !Task.isCancelled {
+                    authenticationEvents?.flush()
                     if listening.withLock({ $0 }), isActive() {
                         let status = await gateway.operationalStatus(includeTraffic: monitor != nil)
                         monitor?.record(status)
@@ -624,6 +636,8 @@ private struct PackageGateway: Sendable {
     let readyPath: String
     let metricsPath: String
     let metrics: GatewayMetrics
+    let authorizeDownload: PackageDownloadAuthorization?
+    let authenticationEvents: DownloadAuthenticationEvents?
 
     func operationalStatus(includeTraffic: Bool = false) async -> CacheOperationalStatus {
         let helper = try? await HTTPTransport.helperMetrics(socket: store.controlSocket)
@@ -664,6 +678,25 @@ private struct PackageGateway: Sendable {
         guard let filename = try? PackagePath.filename(from: request.uri) else {
             try await HTTPTransport.sendStatus(.badRequest, to: writer)
             return
+        }
+        var rotationToVerify: UUID?
+        if let authorizeDownload {
+            let decision = authorizeDownload.check(request.headers["Authorization"])
+            switch decision {
+            case .allowed: break
+            case .verifyingRotation(let rotation): rotationToVerify = rotation
+            case .challenge, .rejected:
+                writer.measurement?.excludeFromPackageMetrics()
+                authenticationEvents?.record(decision, peer: writer.channel.remoteAddress?.ipAddress)
+                try await HTTPTransport.sendStatus(.unauthorized, headers: [
+                    "WWW-Authenticate": "Basic realm=\"JCDS Asset Cache\"", "Cache-Control": "no-store",
+                ], to: writer)
+                return
+            case .unavailable:
+                writer.measurement?.excludeFromPackageMetrics()
+                try await HTTPTransport.sendStatus(.serviceUnavailable, headers: ["Cache-Control": "no-store"], to: writer)
+                return
+            }
         }
         if allowedPackages.map({ !$0.contains(filename) }) == true || catalog.map({ $0[filename] == nil }) == true {
             try await HTTPTransport.sendStatus(.notFound, to: writer)
@@ -781,6 +814,11 @@ private struct PackageGateway: Sendable {
                 }
             }
             try await writer.write(.end(nil))
+            // The reader waits for publication before returning the final byte
+            // of a fill. A HEAD, truncated response or partial range is not evidence.
+            if let rotationToVerify, first != nil, bodyLength == package.length {
+                authorizeDownload?.confirm(rotationToVerify)
+            }
         } catch where !responseStarted {
             let status: HTTPResponseStatus
             switch error as? CacheError {

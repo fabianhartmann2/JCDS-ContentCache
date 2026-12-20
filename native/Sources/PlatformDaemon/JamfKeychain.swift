@@ -4,16 +4,43 @@ import Security
 
 enum JamfKeychain {
     static let service = "ch.appfruit.JCDSAssetCache.JamfOAuth"
+
+    static func store(_ secret: Data, account: String, executable: String, keychainPath: String = SystemCredentialKeychain.systemPath) throws {
+        guard CacheSettingsClient.validSecret(secret, account: account) else { throw CacheSettingsError.invalidValue }
+        try SystemCredentialKeychain.store(secret, service: service, account: account, executable: executable,
+                                           keychainPath: keychainPath)
+    }
+}
+
+enum SystemCredentialKeychain {
     static let systemPath = "/Library/Keychains/System.keychain"
 
-    static func store(_ secret: Data, account: String, executable: String, keychainPath: String = systemPath) throws {
-        guard CacheSettingsClient.validSecret(secret, account: account),
-              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { throw CacheSettingsError.invalidValue }
-        var keychain: SecKeychain?
-        guard SecKeychainOpen(keychainPath, &keychain) == errSecSuccess, let keychain else {
-            throw CacheSettingsError.persistence
+    static func read(service: String, account: String, keychainPath: String = systemPath) throws -> Data? {
+        let keychain = try open(keychainPath)
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
+            kSecMatchSearchList: [keychain], kSecMatchLimit: kSecMatchLimitOne, kSecReturnData: true,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw StorageFailure(operation: "read", status: status)
         }
-        // Only the installed helper is allowed to retrieve the secret without UI.
+        return data
+    }
+
+    private static func open(_ path: String) throws -> SecKeychain {
+        guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { throw CacheSettingsError.persistence }
+        var keychain: SecKeychain?
+        guard SecKeychainOpen(path, &keychain) == errSecSuccess, let keychain else { throw CacheSettingsError.persistence }
+        return keychain
+    }
+
+    static func store(_ secret: Data, service: String, account: String, executable: String,
+                      keychainPath: String = systemPath) throws {
+        let keychain = try open(keychainPath)
+        // Bind access to the installed daemon that owns this credential.
         var trusted: SecTrustedApplication?
         var access: SecAccess?
         guard SecTrustedApplicationCreateFromPath(executable, &trusted) == errSecSuccess, let trusted,

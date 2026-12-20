@@ -18,7 +18,7 @@ struct SettingsView: View {
             }
             Divider()
             HStack(spacing: 12) {
-                if let step = navigation.settingsReturnStep {
+                if let step = navigation.setupReturnStep {
                     Button("Zurück zur Einrichtung") {
                         openWindow(id: "monitor")
                         navigation.openSetup(at: step)
@@ -66,6 +66,9 @@ private struct PreferenceForm: View {
                     if pane == .jamf && group.keys.contains(.jamfBaseURL) {
                         DistributionPointGuideLink("Jamf-API-Client einrichten", destination: .apiClient)
                     }
+                }
+                if pane == .network && group.keys.contains(.listenPort) {
+                    DownloadAuthenticationSettings(model: model)
                 }
                 if pane == .jamf && group.keys.contains(.jamfBaseURL) {
                     JamfDistributionPointsSection(model: model)

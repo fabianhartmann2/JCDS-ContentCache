@@ -522,6 +522,50 @@ public struct CachePreferences: Sendable {
         gatewayPausePolicy(readManaged()).isPaused
     }
 
+    public func downloadAuthenticationPolicy() -> DownloadAuthenticationPolicy {
+        let domain = storageDomain as CFString
+        let key = DownloadAuthenticationPolicy.requirementKey as CFString
+        _ = CFPreferencesAppSynchronize(domain)
+        let forced = CFPreferencesAppValueIsForced(key, domain)
+        let managed = forced ? CFPreferencesCopyAppValue(key, domain).flatMap {
+            Self.preferenceValue($0, as: .boolean)?.boolean
+        } : nil
+        return .init(localRequired: localDownloadPreference(key), isManaged: forced, managedRequired: managed)
+    }
+
+    public func setDownloadAuthenticationRequired(_ required: Bool) throws {
+        guard !downloadAuthenticationPolicy().isManaged else { throw CacheSettingsError.managed }
+        try saveDownloadPreference(required, key: DownloadAuthenticationPolicy.requirementKey as CFString)
+    }
+
+    public func downloadCredentialsWereProvisioned() -> Bool {
+        localDownloadPreference("downloadCredentialsProvisioned" as CFString)
+    }
+
+    public func markDownloadCredentialsProvisioned() throws {
+        try saveDownloadPreference(true, key: "downloadCredentialsProvisioned" as CFString)
+    }
+
+    private func localDownloadPreference(_ key: CFString) -> Bool {
+        let domain = storageDomain as CFString
+        _ = CFPreferencesSynchronize(domain, pauseUser, pauseHost)
+        return CFPreferencesCopyValue(key, domain, pauseUser, pauseHost).flatMap {
+            Self.preferenceValue($0, as: .boolean)?.boolean
+        } ?? false
+    }
+
+    private func saveDownloadPreference(_ value: Bool, key: CFString) throws {
+        let domain = storageDomain as CFString
+        guard CFPreferencesSynchronize(domain, pauseUser, pauseHost) else { throw CacheSettingsError.persistence }
+        let previous = CFPreferencesCopyValue(key, domain, pauseUser, pauseHost)
+        CFPreferencesSetValue(key, value ? kCFBooleanTrue : kCFBooleanFalse, domain, pauseUser, pauseHost)
+        guard CFPreferencesSynchronize(domain, pauseUser, pauseHost) else {
+            CFPreferencesSetValue(key, previous, domain, pauseUser, pauseHost)
+            _ = CFPreferencesSynchronize(domain, pauseUser, pauseHost)
+            throw CacheSettingsError.persistence
+        }
+    }
+
     private var pauseUser: CFString { systemWide ? kCFPreferencesAnyUser : kCFPreferencesCurrentUser }
     private var pauseHost: CFString { systemWide ? kCFPreferencesCurrentHost : kCFPreferencesAnyHost }
 

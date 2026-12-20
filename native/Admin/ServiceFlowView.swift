@@ -62,12 +62,9 @@ struct ServiceFlowView: View {
                     drawConnections(in: context, layout: layout)
                 }
                 .accessibilityHidden(true)
-                routeLabel("HTTPS", at: layout.label(.https))
-                routeLabel("Treffer", at: layout.label(.hit))
-                routeLabel("Cache-Miss", at: layout.label(.miss))
-                routeLabel("Prüfen und speichern", at: layout.label(.store))
-                routeLabel("Paket-URL", at: layout.label(.url))
-                routeLabel("Download", at: layout.label(.download))
+                ForEach(FlowLayout.Route.allCases, id: \.self) { route in
+                    routeLabel(route, at: layout.label(route))
+                }
 
                 ForEach(ServiceNode.allCases) { node in
                     let box = layout.box(node)
@@ -99,10 +96,13 @@ struct ServiceFlowView: View {
         }
     }
 
-    private func routeLabel(_ text: String, at location: CGPoint) -> some View {
-        Text(text)
+    private func routeLabel(_ route: FlowLayout.Route, at location: CGPoint) -> some View {
+        Text(route.title)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
+            .padding(6)
+            .contentShape(.rect)
+            .help(route.explanation)
             .fixedSize()
             .position(location)
             .accessibilityHidden(true)
@@ -195,9 +195,49 @@ struct ServiceFlowView: View {
     }
 }
 
+struct ServiceFlowHelp: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Datenfluss").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(FlowLayout.Route.allCases, id: \.self) { route in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(route.title).fontWeight(.medium)
+                    Text(route.explanation).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Link("Datenfluss in der Dokumentation", destination: AppLinks.services)
+        }
+        .padding(18)
+        .frame(width: 330, alignment: .leading)
+    }
+}
+
 private struct FlowLayout {
-    enum Route {
+    enum Route: CaseIterable {
         case https, hit, miss, store, url, download
+
+        var title: String {
+            switch self {
+            case .https: "HTTPS"
+            case .hit: "Treffer"
+            case .miss: "Cache-Miss"
+            case .store: "Prüfen und speichern"
+            case .url: "Paket-URL"
+            case .download: "Download"
+            }
+        }
+
+        var explanation: String {
+            switch self {
+            case .https: "Verwaltete Macs rufen Pakete beim Gateway über HTTPS ab."
+            case .hit: "Das Gateway liefert die verifizierte Kopie aus dem Cache."
+            case .miss: "Fehlt ein Paket, beauftragt das Gateway den Helper."
+            case .store: "Der Helper prüft das Paket und veröffentlicht es im Cache."
+            case .url: "Der Helper fragt Jamf Pro nach der signierten Paket-URL."
+            case .download: "Der Helper lädt die Paketdatei von JCDS."
+            }
+        }
     }
 
     let width: CGFloat

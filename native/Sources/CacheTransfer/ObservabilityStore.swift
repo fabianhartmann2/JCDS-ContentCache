@@ -60,6 +60,8 @@ public final class ObservabilityStore: @unchecked Sendable {
             CREATE INDEX IF NOT EXISTS event_time ON events(time, id);
             CREATE INDEX IF NOT EXISTS event_kind ON events(kind, time);
             CREATE INDEX IF NOT EXISTS event_level ON events(level, time);
+            CREATE INDEX IF NOT EXISTS service_event_time ON events(kind, time)
+                WHERE kind IN ('JCDS-Download', 'Speicher');
             CREATE TABLE IF NOT EXISTS demand (
                 minute INTEGER PRIMARY KEY, requests INTEGER NOT NULL, local_hits INTEGER NOT NULL,
                 shared INTEGER NOT NULL, downloads INTEGER NOT NULL
@@ -271,7 +273,7 @@ public final class ObservabilityStore: @unchecked Sendable {
         case .download: category = "upstream"
         case .network: category = "network"
         case .storage: category = "storage"
-        case .service: category = "service"
+        case .service: category = event.downloadAuthenticationEvent == true ? "authentication" : "service"
         }
         let logger = Logger(subsystem: "ch.appfruit.jcds-cache.events", category: category)
         let origin = (event.servedFrom ?? event.origin)?.rawValue ?? "-"
@@ -280,7 +282,7 @@ public final class ObservabilityStore: @unchecked Sendable {
         let method = event.method ?? "-"
         let status = event.status ?? 0
         let level: OSLogType = event.level == .error ? .error : .default
-        logger.log(level: level, "event_id=\(event.id, privacy: .public) status=\(status, privacy: .public) method=\(method, privacy: .public) client_ip=\(clientIP, privacy: .public) package=\(package, privacy: .public) source=\(origin, privacy: .public) milliseconds=\(event.milliseconds ?? 0, privacy: .public) bytes=\(event.bytes ?? 0, privacy: .public) message=\(event.title, privacy: .public)")
+        logger.log(level: level, "event_id=\(event.id, privacy: .public) status=\(status, privacy: .public) method=\(method, privacy: .public) client_ip=\(clientIP, privacy: .public) package=\(package, privacy: .public) source=\(origin, privacy: .public) milliseconds=\(event.milliseconds ?? 0, privacy: .public) bytes=\(event.bytes ?? 0, privacy: .public) count=\(event.occurrences ?? 1, privacy: .public) message=\(event.title, privacy: .public)")
     }
 
     public func query(_ query: ObservationQuery, policy: ObservabilityPolicy, cacheRoot: String?,
@@ -301,9 +303,65 @@ public final class ObservabilityStore: @unchecked Sendable {
         // The cache directory scan runs outside the SQLite writer queue.
         let inventory = cacheRoot.flatMap { cachedInventory(root: $0, at: now) }
         return try queue.sync {
+            if let details = query.serviceDetails {
+                let result = try serviceDiagnostics(start: start, end: end, hours: hours, inventory: inventory,
+                                                    includeHistory: details == .upstreamHistory)
+                return ObservationReply(debugEnabled: false, serviceDiagnostics: result)
+            }
             let snapshot = try dashboard(start: start, end: end, hours: hours, inventory: inventory)
             return ObservationReply(snapshot: snapshot, debugEnabled: policy.debug)
         }
+    }
+
+    // Outcome events have a byte count, including zero. Start events and
+    // failures before contacting JCDS leave the count absent.
+    private static let completedUpstreamTransfers = """
+        kind = 'JCDS-Download'
+        AND coalesce(json_extract(CAST(payload AS TEXT), '$.startedDownload'), 0) = 0
+        AND json_type(CAST(payload AS TEXT), '$.bytes') = 'integer'
+        """
+
+    private func serviceDiagnostics(start: Double, end: Double, hours: Int, inventory: MetricsSnapshot.Inventory?,
+                                    includeHistory: Bool) throws -> ServiceDiagnostics {
+        try database.script("BEGIN DEFERRED")
+        defer { try? database.script("ROLLBACK") }
+        let storage = try database.statement("""
+            SELECT time FROM events
+            WHERE kind = 'Speicher' AND time BETWEEN ? AND ? AND pressure = 100
+            ORDER BY time DESC LIMIT 1
+            """, [.real(end - 900), .real(end)])
+        let rejection = try storage.step() ? Date(timeIntervalSince1970: storage.double(0)) : nil
+        let row = try database.statement("""
+            SELECT payload FROM events WHERE \(Self.completedUpstreamTransfers) AND time <= ?
+            ORDER BY time DESC, rowid DESC LIMIT 1
+            """, [.real(end)])
+        var lastTransfer: ServiceDiagnostics.Transfer?
+        if try row.step() {
+            let event = try decoder.decode(ObservedEvent.self, from: row.data(0))
+            lastTransfer = .init(time: event.time, verified: event.level == .success, httpStatus: event.upstreamStatus,
+                                 failure: event.upstreamFailure)
+        }
+        let history = includeHistory ? try upstreamHistory(start: start, end: end, hours: hours) : nil
+        return ServiceDiagnostics(cachedPackages: inventory?.packageCount, cachedBytes: inventory?.packageBytes,
+                                  recentStorageRejection: rejection, lastTransfer: lastTransfer, upstreamHistory: history)
+    }
+
+    private func upstreamHistory(start: Double, end: Double, hours: Int) throws -> ServiceDiagnostics.History {
+        let minutes = ObservationResolution.intervalMinutes(hours: hours)
+        let seconds = Int64(minutes * 60)
+        let rows = try database.statement("""
+            SELECT (CAST(time AS INTEGER) / ?) * ?, sum(level = 'Info'), sum(level != 'Info'),
+                   sum(json_extract(CAST(payload AS TEXT), '$.bytes'))
+            FROM events WHERE \(Self.completedUpstreamTransfers) AND time BETWEEN ? AND ?
+            GROUP BY 1 ORDER BY 1
+            """, [.integer(seconds), .integer(seconds), .real(start), .real(end)])
+        var intervals: [ServiceDiagnostics.Interval] = []
+        while try rows.step() {
+            intervals.append(.init(start: Date(timeIntervalSince1970: Double(rows.int(0))),
+                                   verified: Int(rows.int(1)), failed: Int(rows.int(2)), bytes: rows.int(3)))
+        }
+        return .init(interval: DateInterval(start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: end)),
+                     intervalMinutes: minutes, samples: intervals)
     }
 
     private func liveCharts(endingAt endTime: Date) throws -> LiveChartSnapshot {

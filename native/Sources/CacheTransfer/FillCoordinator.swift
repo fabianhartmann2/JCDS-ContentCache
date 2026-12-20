@@ -238,8 +238,8 @@ actor FillCoordinator {
             activeDownloads += 1
             observations?.updateDownloadCount(activeDownloads, service: .helper)
             let started = ContinuousClock.now
-            let fill = UpstreamFill(object: object, id: id, file: file, store: store) { [self] verified, count, upstreamStatus in
-                Task { await finish(name, id: id, started: started, verified: verified, bytes: count, upstreamStatus: upstreamStatus) }
+            let fill = UpstreamFill(object: object, id: id, file: file, store: store) { [self] failure, count, upstreamStatus in
+                Task { await finish(name, id: id, started: started, failure: failure, bytes: count, upstreamStatus: upstreamStatus) }
             }
             var event = ObservedEvent(id: id.uuidString.lowercased(), kind: .download, level: .success,
                                       title: "JCDS-Download gestartet")
@@ -260,8 +260,9 @@ actor FillCoordinator {
         }
     }
 
-    private func finish(_ name: String, id: UUID, started: ContinuousClock.Instant, verified: Bool,
+    private func finish(_ name: String, id: UUID, started: ContinuousClock.Instant, failure: UpstreamTransferFailure?,
                         bytes: Int64, upstreamStatus: Int?) {
+        let verified = failure == nil
         if verified { completed += 1 } else { failed += 1 }
         let duration = started.duration(to: .now).components
         var event = ObservedEvent(kind: .download, level: verified ? .success : .error,
@@ -272,6 +273,7 @@ actor FillCoordinator {
         event.origin = .jcds
         event.milliseconds = Int(duration.seconds * 1_000 + duration.attoseconds / 1_000_000_000_000_000)
         event.upstreamStatus = upstreamStatus
+        event.upstreamFailure = failure
         event.incomplete = !verified
         observations?.record(event)
         if case .streaming(_, let activeID)? = active[name], activeID == id {
@@ -287,14 +289,16 @@ private final class UpstreamFill: NSObject, URLSessionDataDelegate, @unchecked S
     private let id: UUID
     private let file: FileHandle
     private let store: CacheStore
-    private let onComplete: @Sendable (Bool, Int64, Int?) -> Void
+    private let onComplete: @Sendable (UpstreamTransferFailure?, Int64, Int?) -> Void
     private let logger = Logger(subsystem: "ch.appfruit.jcds-cache.platform", category: "fill")
     private var written: Int64 = 0
+    private var received: Int64 = 0
     private var upstreamStatus: Int?
     private var digest = SHA3_512()
-    private var rejected = false
+    private var rejection: UpstreamTransferFailure?
 
-    init(object: ResolvedPackage, id: UUID, file: FileHandle, store: CacheStore, onComplete: @escaping @Sendable (Bool, Int64, Int?) -> Void) {
+    init(object: ResolvedPackage, id: UUID, file: FileHandle, store: CacheStore,
+         onComplete: @escaping @Sendable (UpstreamTransferFailure?, Int64, Int?) -> Void) {
         package = object.spec
         upstream = object.upstream
         self.id = id
@@ -330,10 +334,14 @@ private final class UpstreamFill: NSObject, URLSessionDataDelegate, @unchecked S
         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
     ) {
         upstreamStatus = (response as? HTTPURLResponse)?.statusCode
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              response.expectedContentLength < 0 || response.expectedContentLength == package.length,
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            rejection = upstreamStatus == nil ? .connection : .http
+            completionHandler(.cancel)
+            return
+        }
+        guard response.expectedContentLength < 0 || response.expectedContentLength == package.length,
               (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity" else {
-            rejected = true
+            rejection = .verification
             completionHandler(.cancel)
             return
         }
@@ -341,35 +349,46 @@ private final class UpstreamFill: NSObject, URLSessionDataDelegate, @unchecked S
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !rejected else { return }
+        received += Int64(data.count)
+        guard rejection == nil else { return }
+        guard data.count <= package.length - written else {
+            rejection = .verification
+            dataTask.cancel()
+            return
+        }
         do {
-            guard data.count <= package.length - written else { throw CacheError.fillFailed }
             try file.write(contentsOf: data)
             digest.update(data: data)
             written += Int64(data.count)
         } catch {
-            rejected = true
+            rejection = .storage
             dataTask.cancel()
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        var verified = false
-        defer {
-            try? file.close()
-            onComplete(verified, written, upstreamStatus)
-            session.finishTasksAndInvalidate()
-        }
-        do {
-            guard error == nil, !rejected, written == package.length,
-                  hex(digest.finalize()) == package.sha3 else { throw CacheError.fillFailed }
-            try file.synchronize()
-            try store.publish(id, as: package)
-            verified = true
+        let failure = finishTransfer(error: error)
+        if failure == nil {
             logger.notice("Verified package published")
-        } catch {
+        } else {
             store.discard(id)
             logger.error("Package fill failed; temporary file discarded")
+        }
+        try? file.close()
+        onComplete(failure, received, upstreamStatus)
+        session.finishTasksAndInvalidate()
+    }
+
+    private func finishTransfer(error: (any Error)?) -> UpstreamTransferFailure? {
+        if let rejection { return rejection }
+        if let error { return (error as? URLError)?.code == .timedOut ? .timeout : .connection }
+        guard written == package.length, hex(digest.finalize()) == package.sha3 else { return .verification }
+        do {
+            try file.synchronize()
+            try store.publish(id, as: package)
+            return nil
+        } catch {
+            return .storage
         }
     }
 }

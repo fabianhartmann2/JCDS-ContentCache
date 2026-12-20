@@ -4,6 +4,26 @@ This file tracks changes administrators can see or act on.
 
 ## [Unreleased]
 
+## [0.5.48] - 2026-12-20
+
+### Added
+
+- Require a cache-wide username and password for HTTPS package downloads. Generate the pair on the cache Mac, optionally enforce the requirement with MDM, and review authentication events.
+- Follow credential rotation in Settings and Services. A completed package download with the new pair is required before you can revoke the old pair early.
+- Show storage, Jamf Pro API, and JCDS download status in the Services diagram. Inspect the active cache quota and chart verified and failed JCDS downloads and their data volume.
+- Explain the diagram’s connections with tooltips and a keyboard-accessible data-flow guide.
+- Add the developer credit, AI development acknowledgment, and links to the repository and documentation in About.
+
+### Changed
+
+- The Jamf settings pane compares each matching distribution point’s HTTPS authentication mode with the cache’s setting.
+
+### Fixed
+
+- Return to the same setup step after following a link to Settings or Services from the assistant.
+- Open the project documentation from the Help menu.
+- Remove obsolete pilot import scripts from Application Support during upgrades.
+
 ## [0.5.43] - 2026-12-18
 
 ### Added

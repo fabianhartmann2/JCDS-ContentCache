@@ -103,7 +103,6 @@ fi
 /usr/bin/install -d -m 0755 "$root/usr/local/bin"
 /bin/ln -s "/$cli" "$root/usr/local/bin/JCDSAssetCache"
 
-/usr/bin/install -m 0755 scripts/pilot-package/configure-pilot "$support/configure-pilot"
 /usr/bin/install -m 0755 scripts/pilot-package/preinstall scripts/pilot-package/postinstall "$scripts/"
 # The registrar's bundle signature depends on the Services app's Info.plist.
 # Sign the installer copy separately so it can run outside the bundle.
@@ -115,7 +114,6 @@ installer_registrar_id=ch.appfruit.JCDSAssetCache.InstallerRegistration
 /usr/bin/codesign --verify --strict \
     -R="anchor apple generic and identifier \"$installer_registrar_id\" and certificate leaf[subject.OU] = \"$team\"" "$installer_registrar"
 /usr/bin/sed "s/REPLACE_WITH_TEAM_ID/$team/g" scripts/pilot-package/launchd-functions > "$work/launchd-functions"
-/usr/bin/install -m 0644 "$work/launchd-functions" "$support/launchd-functions"
 /usr/bin/install -m 0644 "$work/launchd-functions" "$scripts/launchd-functions"
 cat > "$work/components.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

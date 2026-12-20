@@ -92,3 +92,11 @@ Configure the recipient under **Settings (Einstellungen) → Webhook** or use th
 ## Operation checks
 
 Poll `/ready` from a separate client and alert on repeated failures. Alert when TLS expiry approaches, storage reserve is breached, package requests fail repeatedly or the receiver stops receiving reports. A paused gateway closes its HTTPS listener, so coordinate external checks with a planned pause. For additional diagnosis, correlate events in the app with Unified Log entries.
+
+## Download authentication events
+
+Look for download authentication events under **Events**, or filter the `ch.appfruit.jcds-cache.events` Unified Log subsystem by the `authentication` category. During rotation, the gateway records the first complete package download using the replacement credentials. Gateway challenges for requests without credentials and rejections of supplied credentials are grouped separately in approximately 30-second batches. These requests do not count as package requests. In debug mode, a rejection batch can show the IP address of its first rejected request. The logs exclude the download username, password and Authorization header.
+
+```sh
+log show --last 20m --predicate 'subsystem == "ch.appfruit.jcds-cache.events" AND category == "authentication"'
+```

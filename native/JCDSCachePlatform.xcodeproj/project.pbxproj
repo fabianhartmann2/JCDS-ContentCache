@@ -89,6 +89,10 @@
 		1C00000000000000000000BE /* ServiceFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceFlowView.swift; sourceTree = "<group>"; };
 		1C00000000000000000000A4 /* AdminPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A5; };
 		1C00000000000000000000A5 /* AdminPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminPreferences.swift; sourceTree = "<group>"; };
+		1C0000000000000000000142 /* DownloadRotationTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000143; };
+		1C0000000000000000000143 /* DownloadRotationTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadRotationTimeline.swift; sourceTree = "<group>"; };
+		1C0000000000000000000140 /* DownloadAuthenticationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000141; };
+		1C0000000000000000000141 /* DownloadAuthenticationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadAuthenticationSettings.swift; sourceTree = "<group>"; };
 		1C00000000000000000000A6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000A7; };
 		1C00000000000000000000A7 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1C00000000000000000000B9 /* SetupAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C00000000000000000000BA; };
@@ -101,13 +105,13 @@
 		1C0000000000000000000006 /* PlatformAdminDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlatformAdminDebug.entitlements; sourceTree = "<group>"; };
 		1C0000000000000000000007 /* PlatformIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1C0000000000000000000014; };
 		1C0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (1C00000000000000000000BB, 1C00000000000000000000BD, 1C00000000000000000000B9, 1C00000000000000000000B7, 1C00000000000000000000B0, 1C00000000000000000000B2, 1C00000000000000000000A0, 1C00000000000000000000A2, 1C00000000000000000000A4,
-			1C00000000000000000000A6, 1C0000000000000000000001, 1C0000000000000000000025,); runOnlyForDeploymentPostprocessing = 0; };
+			1C00000000000000000000A6, 1C0000000000000000000140, 1C0000000000000000000142, 1C0000000000000000000001, 1C0000000000000000000025,); runOnlyForDeploymentPostprocessing = 0; };
 		1C0000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (1C0000000000000000000007,); runOnlyForDeploymentPostprocessing = 0; };
 		1C0000000000000000000010 /* Root */ = {isa = PBXGroup; children = (1C0000000000000000000011, 1C0000000000000000000103, 1C0000000000000000000012,); sourceTree = "<group>"; };
 		1C0000000000000000000011 /* Admin */ = {
 			isa = PBXGroup;
 			children = (1C00000000000000000000BC, 1C00000000000000000000BE, 1C00000000000000000000BA, 1C00000000000000000000B8, 1C00000000000000000000B4, 1C00000000000000000000B1, 1C00000000000000000000B3, 1C00000000000000000000A1, 1C00000000000000000000A3, 1C00000000000000000000A5,
-				1C00000000000000000000A7, 1C0000000000000000000002, 1C0000000000000000000026, 1C0000000000000000000004, 1C0000000000000000000005, 1C0000000000000000000006,);
+				1C00000000000000000000A7, 1C0000000000000000000141, 1C0000000000000000000143, 1C0000000000000000000002, 1C0000000000000000000026, 1C0000000000000000000004, 1C0000000000000000000005, 1C0000000000000000000006,);
 			path = Admin;
 			sourceTree = "<group>";
 		};

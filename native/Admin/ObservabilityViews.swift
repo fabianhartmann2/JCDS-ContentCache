@@ -357,7 +357,7 @@ private struct OverviewTimeSeries: View {
     }
 }
 
-private extension View {
+extension View {
     func chartTimelineAxes(timeDomain: ClosedRange<Date>, usesDateLabels: Bool, peak: Int) -> some View {
         let step = peak <= 6 ? 1 : max(5, ((peak + 24) / 25) * 5)
         let maximum = max(step * 2, (peak + step - 1) / step * step)

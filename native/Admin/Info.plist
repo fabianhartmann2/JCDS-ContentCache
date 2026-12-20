@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>JCDS Cacher</string>
+	<string>JCDS Asset Cache</string>
 	<key>CFBundleName</key>
-	<string>JCDS Cacher</string>
+	<string>JCDS Asset Cache</string>
 	<key>JCDSDeveloperTeam</key>
 	<string>$(DEVELOPMENT_TEAM)</string>
 </dict>

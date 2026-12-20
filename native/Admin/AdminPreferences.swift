@@ -205,6 +205,7 @@ final class AdminPreferences {
     private(set) var current: CacheSettingsSnapshot?
     private(set) var tlsIdentity: TLSIdentityStatus?
     private(set) var gatewayAvailability: GatewayAvailability?
+    private(set) var downloadAuthentication: DownloadAuthenticationStatus?
     private(set) var draft: [CacheSetting: String] = [:]
     private(set) var reset: Set<CacheSetting> = []
     private(set) var message: String?
@@ -369,6 +370,13 @@ final class AdminPreferences {
         canTestJamf && hasDistributionPointNames && !hasUnsavedDistributionPointSettings && !checkingDistributionPoints
     }
 
+    var distributionPointConsoleURL: URL? {
+        guard let value = current?.active[CacheSetting.jamfBaseURL.rawValue]?.string,
+              let url = URL(string: value), url.scheme?.lowercased() == "https", url.host != nil,
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
     func checkDistributionPoints() async {
         guard canCheckDistributionPoints else { return }
         let context = distributionPointContext
@@ -436,6 +444,12 @@ final class AdminPreferences {
         await refresh()
     }
 
+    func changeDownloadAuthentication(_ action: DownloadAuthenticationAction) async throws -> DownloadCredential? {
+        let reply = try await DownloadAuthenticationClient.perform(action, team: team)
+        if let status = reply.status { downloadAuthentication = status }
+        return reply.credential
+    }
+
     private func refresh() async {
         async let helperRead = try? StatusClient.read(.helper, team: team)
         async let gatewayRead = try? StatusClient.read(.gateway, team: team)
@@ -443,6 +457,7 @@ final class AdminPreferences {
         guard !Task.isCancelled else { return }
         tlsIdentity = gateway?.tlsIdentity
         gatewayAvailability = gateway?.gatewayAvailability
+        downloadAuthentication = gateway?.downloadAuthentication
         guard let snapshot = status?.settings else {
             reachable = false
             return

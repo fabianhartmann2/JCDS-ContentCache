@@ -30,7 +30,9 @@ These steps use the app to configure a single Mac. For a Jamf-deployed cache Mac
 
 ### Use the setup assistant
 
-The assistant opens at the first incomplete step when it confirms that the cache is unconfigured. An existing configuration keeps the automatic assistant from opening. To open it on demand, choose **Help → Einrichtungsassistent öffnen**. Choose **Later (Später)** to close it and resume from **Help** or the setup action in **Overview (Übersicht)** when available.
+The assistant opens at the first incomplete step when it confirms that the cache is unconfigured. An existing configuration keeps the automatic assistant from opening. Choose **Later (Später)** to close it and resume from the setup action in **Overview (Übersicht)** when available.
+
+When the assistant opens Settings or Services, use **Back to Setup (Zurück zur Einrichtung)** to return to the same step. Open the assistant on demand from **Help → Open Setup Assistant (Hilfe → Einrichtungsassistent öffnen)**. The same menu links to this documentation and the troubleshooting guide.
 
 ![Setup assistant showing the five steps and the Jamf Pro credentials check](../../../assets/setup-assistant.png)
 

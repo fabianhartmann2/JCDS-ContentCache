@@ -9,11 +9,11 @@ final class AdminNavigation {
     var settingsPane = PreferencePane.network
     var showsSetup = false
     var requestedStep: SetupStep?
-    var settingsReturnStep: SetupStep?
+    var setupReturnStep: SetupStep?
 
     func openSetup(at step: SetupStep? = nil) {
         requestedStep = step
-        settingsReturnStep = nil
+        setupReturnStep = nil
         showsSetup = true
     }
 }
@@ -165,7 +165,7 @@ struct SetupAssistant: View {
     let monitor: LiveMeasurements
     let preferences: AdminPreferences
     let requestedStep: SetupStep?
-    let showServices: () -> Void
+    let showServices: (SetupStep) -> Void
     let showSettings: (PreferencePane, SetupStep) -> Void
     let dismiss: () -> Void
     @AppStorage("setupAssistantDeferred") private var deferred = false
@@ -384,7 +384,7 @@ struct SetupAssistant: View {
                     if checkingServices {
                         ProgressView().controlSize(.small).accessibilityLabel("Dienststatus wird geprüft")
                     }
-                    Button("Dienste öffnen", action: showServices)
+                    Button("Dienste öffnen") { showServices(selected) }
                 }
             }
             if evidence.isManaged || !evidence.servicesReady {
@@ -553,7 +553,7 @@ struct SetupAssistant: View {
                 if evidence.pauseManaged == true {
                     DistributionPointGuideLink("MDM-Pause verwalten", destination: .managedPause)
                 } else {
-                    Button("Dienste öffnen", action: showServices)
+                    Button("Dienste öffnen") { showServices(selected) }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {

@@ -73,6 +73,7 @@ All table entries support forced MDM values. A dash means the key has no built-i
 | `listenPort` | Integer | `8443` | TCP port, 1–65535. | Configuration |
 | `gatewayHostname` | String | — | DNS hostname such as `cache.example.org`. Required for a named production endpoint. Used for the CSR and certificate SAN validation. | Listener |
 | `gatewayPaused` | Boolean | `false` | Locally configurable from **Services → Operation**. Forced `true` pauses the gateway and forced `false` permits it to run. Either value overrides and locks the local control. Existing requests get up to 30 seconds to finish. | Listener |
+| `requireDownloadCredentials` | Boolean | `false` | Controls HTTPS package download authentication. Forced `true` requires credentials and forced `false` turns the requirement off. Both values lock the local switch. Removing the managed key restores the local choice. Generate the pair on the cache Mac. [Setup and verification](../deploy/jamf.md#require-download-authentication) | Live |
 | `tsoWorkaroundEnabled` | Boolean | `false` | Disables TCP Segmentation Offload system-wide when `true`. Use for a confirmed network compatibility problem. | System |
 | `cacheRoot` | String | `/Library/Application Support/ch.appfruit.JCDSCacher/Cache` | Absolute path to a dedicated cache directory with at least two path components. The helper copies published packages and indexes before activating a new directory. | Configuration |
 | `minimumFreeBytes` | Integer | `30000000000` | Free-space reserve in decimal bytes, zero or greater. | Configuration |

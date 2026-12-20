@@ -14,6 +14,10 @@ public enum EventLevel: String, CaseIterable, Identifiable, Codable, Sendable {
     public var id: Self { self }
 }
 
+public enum UpstreamTransferFailure: String, Codable, Sendable {
+    case connection, timeout, http, verification, storage
+}
+
 public struct ObservedEvent: Identifiable, Codable, Sendable {
     public let id: String
     public let time: Date
@@ -35,11 +39,14 @@ public struct ObservedEvent: Identifiable, Codable, Sendable {
     public var clientKind: String?
     public var upstreamMilliseconds: Int?
     public var upstreamStatus: Int?
+    public var upstreamFailure: UpstreamTransferFailure?
     public var correlation: String?
     public var incomplete = false
     public var pressure: Int?
     public var incident: LinkIncident?
     public var startedDownload = false
+    public var downloadAuthenticationEvent: Bool?
+    public var occurrences: Int?
 
     public init(id: String = UUID().uuidString.lowercased(), time: Date = .now, kind: EventKind, level: EventLevel, title: String) {
         self.id = id
@@ -303,6 +310,10 @@ public struct ObservationSnapshot: Codable, Sendable {
 }
 
 public struct ObservationQuery: Codable, Sendable {
+    public enum ServiceDetails: String, Codable, Sendable {
+        case summary, upstreamHistory
+    }
+
     public struct Cursor: Codable, Sendable {
         public let time: Date
         public let id: String
@@ -318,10 +329,11 @@ public struct ObservationQuery: Codable, Sendable {
     public let cursor: Cursor?
     public let afterEventSequence: Int64?
     public let liveChartOffsetSeconds: Int?
+    public let serviceDetails: ServiceDetails?
 
     public init(hours: Int?, eventsOnly: Bool = false, level: EventLevel? = nil, kind: EventKind? = nil,
                 search: String = "", cursor: Cursor? = nil, afterEventSequence: Int64? = nil,
-                liveChartOffsetSeconds: Int? = nil) {
+                liveChartOffsetSeconds: Int? = nil, serviceDetails: ServiceDetails? = nil) {
         self.hours = hours
         self.eventsOnly = eventsOnly
         self.level = level
@@ -330,6 +342,7 @@ public struct ObservationQuery: Codable, Sendable {
         self.cursor = cursor
         self.afterEventSequence = afterEventSequence
         self.liveChartOffsetSeconds = liveChartOffsetSeconds
+        self.serviceDetails = serviceDetails
     }
 }
 
@@ -341,9 +354,11 @@ public struct ObservationReply: Codable, Sendable {
     public let eventSequence: Int64?
     public let eventWindowStart: Date?
     public let liveCharts: LiveChartSnapshot?
+    public let serviceDiagnostics: ServiceDiagnostics?
 
     public init(snapshot: ObservationSnapshot? = nil, events: [ObservedEvent] = [], hasMore: Bool = false, debugEnabled: Bool,
-                eventSequence: Int64? = nil, eventWindowStart: Date? = nil, liveCharts: LiveChartSnapshot? = nil) {
+                eventSequence: Int64? = nil, eventWindowStart: Date? = nil, liveCharts: LiveChartSnapshot? = nil,
+                serviceDiagnostics: ServiceDiagnostics? = nil) {
         self.snapshot = snapshot
         self.events = events
         self.hasMore = hasMore
@@ -351,5 +366,67 @@ public struct ObservationReply: Codable, Sendable {
         self.eventSequence = eventSequence
         self.eventWindowStart = eventWindowStart
         self.liveCharts = liveCharts
+        self.serviceDiagnostics = serviceDiagnostics
+    }
+}
+
+public struct ServiceDiagnostics: Codable, Sendable {
+    public struct Transfer: Codable, Sendable {
+        public let time: Date
+        public let verified: Bool
+        public let httpStatus: Int?
+        public let failure: UpstreamTransferFailure?
+
+        public init(time: Date, verified: Bool, httpStatus: Int?, failure: UpstreamTransferFailure?) {
+            self.time = time
+            self.verified = verified
+            self.httpStatus = httpStatus
+            self.failure = failure
+        }
+    }
+
+    public struct Interval: Codable, Identifiable, Sendable {
+        public let start: Date
+        public let verified: Int
+        public let failed: Int
+        public let bytes: Int64
+        public var id: Date { start }
+
+        public init(start: Date, verified: Int, failed: Int, bytes: Int64) {
+            self.start = start
+            self.verified = verified
+            self.failed = failed
+            self.bytes = bytes
+        }
+    }
+
+    public struct History: Codable, Sendable {
+        public let interval: DateInterval
+        public let intervalMinutes: Int
+        public let samples: [Interval]
+        public var verified: Int { samples.reduce(0) { $0 + $1.verified } }
+        public var failed: Int { samples.reduce(0) { $0 + $1.failed } }
+        public var bytes: Int64 { samples.reduce(0) { $0 + $1.bytes } }
+
+        public init(interval: DateInterval, intervalMinutes: Int, samples: [Interval]) {
+            self.interval = interval
+            self.intervalMinutes = intervalMinutes
+            self.samples = samples
+        }
+    }
+
+    public let cachedPackages: Int?
+    public let cachedBytes: Int64?
+    public let recentStorageRejection: Date?
+    public let lastTransfer: Transfer?
+    public let upstreamHistory: History?
+
+    public init(cachedPackages: Int?, cachedBytes: Int64?, recentStorageRejection: Date?,
+                lastTransfer: Transfer?, upstreamHistory: History?) {
+        self.cachedPackages = cachedPackages
+        self.cachedBytes = cachedBytes
+        self.recentStorageRejection = recentStorageRejection
+        self.lastTransfer = lastTransfer
+        self.upstreamHistory = upstreamHistory
     }
 }

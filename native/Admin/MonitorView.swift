@@ -57,7 +57,7 @@ struct MonitorView: View {
                 .padding(14)
             }
         } detail: {
-            MonitorDetail(destination: destination ?? .overview, model: model, range: range,
+            MonitorDetail(destination: destination ?? .overview, model: model, range: $range,
                           measurementGroup: $measurementGroup, cachedOnly: $cachedOnly,
                           serviceSelection: $serviceSelection, showPackages: showCachedPackages,
                           setupAction: setupAction, showSettings: showSettings,
@@ -73,6 +73,17 @@ struct MonitorView: View {
                             }
                             .keyboardShortcut("[", modifiers: .command)
                             .help("Zurück zu Dienste")
+                        }
+                    }
+                    if let step = navigation.setupReturnStep {
+                        ToolbarItem(placement: .navigation) {
+                            Button {
+                                navigation.openSetup(at: step)
+                            } label: {
+                                Label("Zurück zur Einrichtung", systemImage: "chevron.left")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                            .help("Zurück zur Einrichtung")
                         }
                     }
                     if destination != .services {
@@ -103,11 +114,13 @@ struct MonitorView: View {
             }
         }) {
             SetupAssistant(monitor: model, preferences: preferences, requestedStep: navigation.requestedStep,
-                           showServices: {
+                           showServices: { step in
+                               navigation.setupReturnStep = step
+                               serviceSelection = .gateway
                                destination = .services
                                navigation.showsSetup = false
                            }, showSettings: { pane, step in
-                               navigation.settingsReturnStep = step
+                               navigation.setupReturnStep = step
                                settingsAfterSetup = pane
                                navigation.showsSetup = false
                            }, dismiss: { navigation.showsSetup = false })
@@ -152,7 +165,7 @@ private struct SetupAction {
 private struct MonitorDetail: View {
     let destination: Destination
     let model: LiveMeasurements
-    let range: ObservationRange
+    @Binding var range: ObservationRange
     @Binding var measurementGroup: ObservationMeasurements.Group
     @Binding var cachedOnly: Bool
     @Binding var serviceSelection: ServiceNode
@@ -195,10 +208,13 @@ private struct MonitorDetail: View {
 
     var body: some View {
         if destination == .services {
-            ServicesView(model: model, selection: $serviceSelection, inventory: history?.snapshot,
+            ServicesView(model: model, selection: $serviceSelection, range: $range,
                          showTLS: { showSettings(.tls) }, showJamf: { showSettings(.jamf) },
-                         showPackages: showPackages)
-                .task(id: range) { await model.pollObservations(range) }
+                         showNetwork: { showSettings(.network) },
+                         showPackages: showPackages) { range in
+                let query = ObservationQuery(hours: range?.hours, serviceDetails: range == nil ? .summary : .upstreamHistory)
+                return try await StatusClient.readObservations(query, team: model.team).serviceDiagnostics
+            }
         } else if let issue = model.cacheFolderIssue, destination != .events {
             ContentUnavailableView {
                 Label("Cache-Ordner blockiert den Start", systemImage: "folder.badge.gearshape")

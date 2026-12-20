@@ -65,13 +65,14 @@ public struct Status: Codable, Sendable {
     public let cacheFolderIssue: CacheFolderIssue?
     public let gatewayAvailability: GatewayAvailability?
     public let jamfPackageActivity: JamfPackageActivity?
+    public let downloadAuthentication: DownloadAuthenticationStatus?
 
     public init(
         service: Service, uid: UInt32, helperReachable: Bool?, fixtureReadable: Bool?,
         managedValue: String?, managedValueIsForced: Bool, cache: CacheOperationalStatus? = nil,
         fillLimit: FillLimit? = nil, settings: CacheSettingsSnapshot? = nil, tlsIdentity: TLSIdentityStatus? = nil,
         cacheFolderIssue: CacheFolderIssue? = nil, gatewayAvailability: GatewayAvailability? = nil,
-        jamfPackageActivity: JamfPackageActivity? = nil
+        jamfPackageActivity: JamfPackageActivity? = nil, downloadAuthentication: DownloadAuthenticationStatus? = nil
     ) {
         self.service = service
         self.uid = uid
@@ -86,6 +87,7 @@ public struct Status: Codable, Sendable {
         self.cacheFolderIssue = cacheFolderIssue
         self.gatewayAvailability = gatewayAvailability
         self.jamfPackageActivity = jamfPackageActivity
+        self.downloadAuthentication = downloadAuthentication
     }
 }
 
@@ -156,6 +158,7 @@ public struct CacheOperationalStatus: Codable, Sendable {
     func readCachedPackage(_ name: String, reply: @escaping @Sendable (Data?) -> Void)
     func removeCachedPackage(_ identity: Data, authorization: Data, reply: @escaping @Sendable (String?) -> Void)
     func repairCacheFolder(authorization: Data, reply: @escaping @Sendable (String?) -> Void)
+    func changeDownloadAuthentication(_ action: String, authorization: Data, reply: @escaping @Sendable (Data?) -> Void)
     func setJamfSecret(_ secret: Data, account: String, authorization: Data, reply: @escaping @Sendable (String?) -> Void)
 }
 

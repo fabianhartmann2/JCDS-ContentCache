@@ -52,7 +52,9 @@ public enum PlatformDaemon {
                 Task {
                     do {
                         if isTLSFixture {
-                            try await CacheRuntime.runFixture(service, manifestPath: manifestPath, testKeychainPath: arguments[2])
+                            let authorize = try DownloadAuthentication.fixtureValidator(keychainPath: arguments[2])
+                            try await CacheRuntime.runFixture(service, manifestPath: manifestPath, testKeychainPath: arguments[2],
+                                                              authorizeDownload: authorize)
                         } else if arguments[0] == "--fixture-cache" {
                             try await CacheRuntime.runFixture(service, manifestPath: manifestPath)
                         } else {
@@ -149,9 +151,17 @@ public enum PlatformDaemon {
             let observations = preferences.flatMap { _ in try? ObservabilityStore(directory: installedDirectory) }
             if preferences != nil && observations == nil { logger.error("Observability database could not be opened") }
             let startup = StartupDiagnostics()
+            let downloadAuthentication: DownloadAuthentication?
+            if service == .gateway, let preferences {
+                guard let executable = Bundle.main.executableURL?.path else { throw CacheSettingsError.unavailable }
+                downloadAuthentication = DownloadAuthentication(preferences: preferences, executable: executable, observations: observations)
+                downloadAuthentication?.reconcile()
+            } else {
+                downloadAuthentication = nil
+            }
             let statusProvider = StatusProvider(service: service, socket: socket, checkSystemKeychain: !settings.sessionProof,
                                                 monitor: monitor, preferences: preferences, observations: observations,
-                                                startup: startup)
+                                                startup: startup, downloadAuthentication: downloadAuthentication)
             let delegate = StatusListener(provider: statusProvider)
             let listener = NSXPCListener(machServiceName: service.machName(sessionProof: settings.sessionProof))
             listener.delegate = delegate
@@ -180,7 +190,8 @@ public enum PlatformDaemon {
                 if let preferences {
                     if service == .gateway, let monitor {
                         superviseGateway(revision: revision, preferences: preferences, monitor: monitor,
-                                         observations: observations, startup: startup, logger: logger)
+                                         observations: observations, startup: startup, logger: logger,
+                                         downloadAuthentication: downloadAuthentication)
                     } else {
                         Task {
                             var lastTSOError: String?
@@ -231,7 +242,8 @@ public enum PlatformDaemon {
 
     private static func superviseGateway(
         revision: CachePreferences.Revision?, preferences: CachePreferences, monitor: CacheStatusMonitor,
-        observations: ObservabilityStore?, startup: StartupDiagnostics, logger: Logger
+        observations: ObservabilityStore?, startup: StartupDiagnostics, logger: Logger,
+        downloadAuthentication: DownloadAuthentication?
     ) {
         let running = Mutex<GatewayListenerControl?>(nil)
         Task {
@@ -239,6 +251,7 @@ public enum PlatformDaemon {
             var nextPreflight = ContinuousClock.now
             while !Task.isCancelled {
                 do {
+                    downloadAuthentication?.reconcile()
                     let paused = preferences.gatewayIsPaused()
                     if paused {
                         let control = running.withLock { $0 }
@@ -284,7 +297,8 @@ public enum PlatformDaemon {
                     } else if (try? preferences.selectedRevision()?.id) == revision.id {
                         monitor.setGatewayAvailability(nil)
                         await runListener(.gateway, revision: revision, preferences: preferences, monitor: monitor,
-                                          observations: observations, startup: startup, logger: logger, control: control)
+                                          observations: observations, startup: startup, logger: logger, control: control,
+                                          downloadAuthentication: downloadAuthentication)
                     }
                     running.withLock { $0 = nil }
                     if control.isStopped {
@@ -302,13 +316,15 @@ public enum PlatformDaemon {
 
     private static func runListener(
         _ service: Service, revision: CachePreferences.Revision, preferences: CachePreferences, monitor: CacheStatusMonitor?,
-        observations: ObservabilityStore?, startup: StartupDiagnostics, logger: Logger, control: GatewayListenerControl? = nil
+        observations: ObservabilityStore?, startup: StartupDiagnostics, logger: Logger, control: GatewayListenerControl? = nil,
+        downloadAuthentication: DownloadAuthentication? = nil
     ) async {
+        let checkDownload = downloadAuthentication?.packageAuthorization
         while !Task.isCancelled, control?.isStopped != true {
             do {
                 try await CacheRuntime.runManaged(service, revision: revision, preferences: preferences, monitor: monitor,
                                                   observations: observations, listenerControl: control,
-                                                  onReady: { startup.cacheFolder.withLock { $0 = nil } }) { clientID in
+                                                  authorizeDownload: checkDownload, onReady: { startup.cacheFolder.withLock { $0 = nil } }) { clientID in
                     try SystemProbes.jamfClientSecret(account: clientID, preferences: preferences, revision: revision)
                 }
                 return
@@ -391,10 +407,12 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
     let preferences: CachePreferences?
     let observations: ObservabilityStore?
     private let startup: StartupDiagnostics
+    private let downloadAuthentication: DownloadAuthentication?
     private let inspectingDistributionPoints = Mutex(false)
 
     init(service: Service, socket: StatusSocket, checkSystemKeychain: Bool, monitor: CacheStatusMonitor?,
-         preferences: CachePreferences?, observations: ObservabilityStore?, startup: StartupDiagnostics) {
+         preferences: CachePreferences?, observations: ObservabilityStore?, startup: StartupDiagnostics,
+         downloadAuthentication: DownloadAuthentication?) {
         self.service = service
         self.socket = socket
         self.checkSystemKeychain = checkSystemKeychain
@@ -402,6 +420,7 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
         self.preferences = preferences
         self.observations = observations
         self.startup = startup
+        self.downloadAuthentication = downloadAuthentication
     }
 
     func snapshot() -> Status {
@@ -435,7 +454,7 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
             managedValue: probe.value, managedValueIsForced: probe.forced, cache: monitor?.snapshot,
             fillLimit: limit, settings: settings, tlsIdentity: monitor?.tlsIdentity,
             cacheFolderIssue: startup.cacheFolder.withLock { $0 }, gatewayAvailability: monitor?.gatewayAvailability,
-            jamfPackageActivity: monitor?.jamfPackageActivity
+            jamfPackageActivity: monitor?.jamfPackageActivity, downloadAuthentication: downloadAuthentication?.status
         )
     }
 
@@ -598,6 +617,22 @@ private final class StatusProvider: NSObject, StatusProtocol, Sendable {
         } catch {
             reply(CacheSettingsError.folderRepair.rawValue)
         }
+    }
+
+    func changeDownloadAuthentication(_ action: String, authorization: Data, reply: @escaping @Sendable (Data?) -> Void) {
+        let result: DownloadAuthenticationReply
+        if let downloadAuthentication, let action = DownloadAuthenticationAction(rawValue: action) {
+            if AdministratorAuthorization.allowsWrite(authorization) {
+                do { result = try downloadAuthentication.perform(action) }
+                catch let problem as DownloadAuthenticationReply.Problem { result = .init(problem: problem) }
+                catch { result = .init(problem: .unavailable) }
+            } else {
+                result = .init(problem: .unauthorized)
+            }
+        } else {
+            result = .init(problem: .unavailable)
+        }
+        reply(try? JSONEncoder().encode(result))
     }
 
     func setJamfSecret(_ secret: Data, account: String, authorization: Data, reply: @escaping @Sendable (String?) -> Void) {
